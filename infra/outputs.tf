@@ -262,3 +262,13 @@ output "frontend_github_deploy_role_arn" {
   description = "Role assumed by the frontend deploy workflow on main"
   value       = module.frontend.github_deploy_role_arn
 }
+
+output "terraform_plan_role_arn" {
+  description = "Role assumed by infra.yml on a pull request"
+  value       = module.terraform_pipeline.plan_role_arn
+}
+
+output "terraform_apply_role_arn" {
+  description = "Role assumed by infra.yml on main after the terraform-apply environment is approved"
+  value       = module.terraform_pipeline.apply_role_arn
+}

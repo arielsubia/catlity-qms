@@ -67,7 +67,7 @@ catlity-qms/
 │   ├── common/              # ISO 9001
 │   ├── automotive/          # IATF 16949
 │   └── pharmaceutical/      # GMP
-├── .github/workflows/       # ci.yml and deploy-backend.yml
+├── .github/workflows/       # ci.yml, deploy-backend.yml, deploy-frontend.yml, infra.yml
 ├── .gitignore
 └── README.md
 ```
@@ -138,6 +138,27 @@ terraform apply -var-file=environments/dev/terraform.tfvars \
 ```
 
 The first apply only creates the group. The second creates the bucket, the distribution, and the deploy role. The distribution takes several minutes to reach `Deployed`. Check it with `curl -I https://<distribution-domain>`. Set the repository variables `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_APP_CLIENT_ID`, and `VITE_API_BASE_URL` before the first push to `main` so the bundle points at Cognito and the API. Those values are public in the built JavaScript. The diagram source is `docs/diagrams/frontend-hosting-flow.drawio`.
+
+This apply is not in place yet.
+
+## Infrastructure pipeline
+
+`infra.yml` runs when a pull request or a push to `main` changes `infra/**` or the workflow file. The first Terraform command is `terraform validate`, after `terraform init -backend=false`, so that check does not read the state bucket and does not call account `265751834002`. On a pull request the next job assumes `catlity-qms-dev-github-terraform-plan` and comments the plan on the pull request. On a push to `main` the apply job uses the GitHub environment `terraform-apply`. That environment has a required reviewer, so the job waits until the review is approved. The apply command is `terraform apply -target=module.terraform_pipeline`. A saved plan that touches any other module, or a NAT Gateway, RDS instance, budget, QuickSight subscription, User Pool, knowledge base, or harness, stops the job before apply.
+
+Both roles trust the OIDC provider `module.backend` already created. A second provider is not created. The plan role trusts only `repo:arielsubia@191406855/catlity-qms@1341227643:pull_request`. The apply role trusts only `repo:arielsubia@191406855/catlity-qms@1341227643:ref:refs/heads/main`, the same subject as the backend and frontend deploy roles. The plan role has `ReadOnlyAccess` plus writes to the state object and its lock in `catlity-qms-terraform-state`. `ReadOnlyAccess` cannot create infrastructure. The apply role can manage only these two roles and that state object. Both roles deny `ec2:CreateNatGateway`, `ec2:AllocateAddress`, `rds:CreateDBInstance`, `budgets:ModifyBudget`, `quicksight:CreateAccountSubscription`, changes to the User Pool, and creating or deleting a knowledge base. There are no long-lived access keys in the repository.
+
+`TF_VAR_db_username` and `TF_VAR_db_password` are repository secrets. The root module declares them with no default, so plan and apply need a value even though this workflow does not apply `module.database`. They are the master username and password to use on the day RDS is created. GitHub masks them, and Terraform prints them as `(sensitive value)`.
+
+The two roles have no monthly charge. State lock writes stay under $0.01. This repository is public, so the GitHub-hosted runner is not billed. A full `terraform apply` without `-target` would still create the `db.t3.micro` RDS instance, about $13 per month before storage, the budget, and the QuickSight subscription. That subscription, when it is applied later by the console IAM user, is about $30 for the month the Admin and two named Readers exist. The Reader session pack at $250 per month is not purchased. `enable_nat` stays false. `module.knowledge_base`, the existing harnesses, and `module.quicksight` stay out of this apply. On Azure the same split is a plan stage and a deployment approval. On Google Cloud it is Cloud Build with a manual approval.
+
+The roles do not exist until `devops-ariel` applies this module once. GitHub cannot assume a role that has not been created. From `infra/`, with the two variables set:
+
+```bash
+terraform apply -var-file=environments/dev/terraform.tfvars \
+  -target=module.terraform_pipeline
+```
+
+That plan should add the two roles and their policies. Check them with `aws iam get-role --role-name catlity-qms-dev-github-terraform-plan` and the same command for `catlity-qms-dev-github-terraform-apply`. The GitHub environment `terraform-apply` already requires a review from `arielsubia`, allows deployments only from `main`, and does not let administrators bypass the rule. `terraform validate` from `infra/` checks the configuration. The diagram source is `docs/diagrams/cicd-pipeline.drawio`.
 
 This apply is not in place yet.
 
