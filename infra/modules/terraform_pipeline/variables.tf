@@ -9,7 +9,7 @@ variable "environment" {
 }
 
 variable "github_oidc_subject" {
-  description = "Exact GitHub OIDC sub allowed to apply from main. Immutable subjects include the owner id and the repository id."
+  description = "Exact GitHub OIDC sub allowed to assume the apply role. With a GitHub environment this is the environment subject, not the branch ref."
   type        = string
 }
 
