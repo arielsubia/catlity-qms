@@ -68,9 +68,15 @@ variable "backend_desired_count" {
 }
 
 variable "github_oidc_subject" {
-  description = "Exact GitHub OIDC sub allowed to act from main. Immutable subjects include the owner id and the repository id."
+  description = "Exact GitHub OIDC sub allowed to deploy from main when the job has no GitHub environment. Immutable subjects include the owner id and the repository id."
   type        = string
   default     = "repo:arielsubia@191406855/catlity-qms@1341227643:ref:refs/heads/main"
+}
+
+variable "github_apply_oidc_subject" {
+  description = "Exact GitHub OIDC sub allowed to apply Terraform. A job that sets environment terraform-apply receives this subject instead of the branch ref."
+  type        = string
+  default     = "repo:arielsubia@191406855/catlity-qms@1341227643:environment:terraform-apply"
 }
 
 variable "github_plan_oidc_subject" {

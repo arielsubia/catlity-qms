@@ -39,7 +39,7 @@ module "terraform_pipeline" {
 
   project_name             = var.project_name
   environment              = var.environment
-  github_oidc_subject      = var.github_oidc_subject
+  github_oidc_subject      = var.github_apply_oidc_subject
   github_plan_oidc_subject = var.github_plan_oidc_subject
   tags                     = local.common_tags
 }
