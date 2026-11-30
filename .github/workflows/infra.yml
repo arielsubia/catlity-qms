@@ -85,7 +85,7 @@ jobs:
       - name: Plan
         working-directory: infra
         run: |
-          terraform plan -no-color -input=false \
+          terraform plan -no-color -input=false -refresh=false \
             -var-file=environments/dev/terraform.tfvars \
             -out=tfplan
           terraform show -no-color tfplan > "$RUNNER_TEMP/plan.txt"
@@ -110,6 +110,7 @@ jobs:
               "## Terraform plan",
               "",
               "Apply on `main` runs only `terraform apply -target=module.terraform_pipeline`, and only after the `terraform-apply` environment is approved.",
+              "This plan uses `-refresh=false`. It compares the configuration with the state file and does not re-read the evidence bucket, the knowledge base bucket, or the vector bucket.",
               "Lines below for RDS, the budget, QuickSight, the NAT Gateway, the User Pool, the knowledge bases, or the harnesses are not applied by this workflow.",
               "",
               "```",
