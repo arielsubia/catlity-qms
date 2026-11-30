@@ -1,0 +1,198 @@
+name: Infrastructure
+
+on:
+  pull_request:
+    paths:
+      - "infra/**"
+      - ".github/workflows/infra.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "infra/**"
+      - ".github/workflows/infra.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: terraform validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.15.8"
+          terraform_wrapper: false
+
+      - name: Initialize without the remote backend
+        working-directory: infra
+        run: terraform init -backend=false -input=false
+
+      - name: terraform validate
+        working-directory: infra
+        run: terraform validate
+
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    needs: validate
+    if: github.event_name == 'pull_request'
+    permissions:
+      id-token: write
+      contents: read
+      pull-requests: write
+    env:
+      TF_IN_AUTOMATION: "true"
+      AWS_REGION: us-east-1
+      # Required by the root module. This job does not apply module.database.
+      TF_VAR_db_username: ${{ secrets.TF_VAR_db_username }}
+      TF_VAR_db_password: ${{ secrets.TF_VAR_db_password }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Require the database variables
+        run: |
+          test -n "$TF_VAR_db_username"
+          test -n "$TF_VAR_db_password"
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.15.8"
+          terraform_wrapper: false
+
+      - name: Assume the plan role
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::265751834002:role/catlity-qms-dev-github-terraform-plan
+          aws-region: us-east-1
+          role-session-name: github-terraform-plan
+
+      - name: Initialize
+        working-directory: infra
+        run: terraform init -input=false
+
+      - name: Plan
+        working-directory: infra
+        run: |
+          terraform plan -no-color -input=false -refresh=false \
+            -var-file=environments/dev/terraform.tfvars \
+            -out=tfplan
+          terraform show -no-color tfplan > "$RUNNER_TEMP/plan.txt"
+          rm -f tfplan
+
+      - name: Comment on the pull request
+        uses: actions/github-script@v7
+        env:
+          PLAN_PATH: ${{ runner.temp }}/plan.txt
+        with:
+          script: |
+            const fs = require("fs");
+            const marker = "<!-- terraform-plan -->";
+            let plan = fs.readFileSync(process.env.PLAN_PATH, "utf8");
+            const max = 60000;
+            if (plan.length > max) {
+              plan = plan.slice(0, max) + "\n\n... truncated ...\n";
+            }
+            plan = plan.replaceAll("```", "'''");
+            const body = [
+              marker,
+              "## Terraform plan",
+              "",
+              "Apply on `main` runs only `terraform apply -target=module.terraform_pipeline`, and only after the `terraform-apply` environment is approved.",
+              "This plan uses `-refresh=false`. It compares the configuration with the state file and does not re-read the evidence bucket, the knowledge base bucket, or the vector bucket.",
+              "Lines below for RDS, the budget, QuickSight, the NAT Gateway, the User Pool, the knowledge bases, or the harnesses are not applied by this workflow.",
+              "",
+              "```",
+              plan.trimEnd(),
+              "```",
+              "",
+            ].join("\n");
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              per_page: 100,
+            });
+            const existing = comments.find((comment) => comment.body && comment.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+              return;
+            }
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body,
+            });
+
+  apply:
+    name: Apply
+    runs-on: ubuntu-latest
+    needs: validate
+    if: github.event_name == 'push'
+    environment: terraform-apply
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      TF_IN_AUTOMATION: "true"
+      AWS_REGION: us-east-1
+      TF_VAR_db_username: ${{ secrets.TF_VAR_db_username }}
+      TF_VAR_db_password: ${{ secrets.TF_VAR_db_password }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Require the database variables
+        run: |
+          test -n "$TF_VAR_db_username"
+          test -n "$TF_VAR_db_password"
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.15.8"
+          terraform_wrapper: false
+
+      - name: Assume the apply role
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::265751834002:role/catlity-qms-dev-github-terraform-apply
+          aws-region: us-east-1
+          role-session-name: github-terraform-apply
+
+      - name: Initialize
+        working-directory: infra
+        run: terraform init -input=false
+
+      - name: Plan this module only
+        working-directory: infra
+        run: |
+          terraform plan -no-color -input=false \
+            -var-file=environments/dev/terraform.tfvars \
+            -target=module.terraform_pipeline \
+            -out=tfplan
+
+      - name: Reject a plan outside this module
+        working-directory: infra
+        run: terraform show -json tfplan | python scripts/assert_pipeline_plan.py
+
+      - name: Apply this module only
+        working-directory: infra
+        run: terraform apply -no-color -input=false tfplan

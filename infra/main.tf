@@ -34,6 +34,16 @@ module "frontend" {
   tags                = local.common_tags
 }
 
+module "terraform_pipeline" {
+  source = "./modules/terraform_pipeline"
+
+  project_name             = var.project_name
+  environment              = var.environment
+  github_oidc_subject      = var.github_oidc_subject
+  github_plan_oidc_subject = var.github_plan_oidc_subject
+  tags                     = local.common_tags
+}
+
 module "database" {
   source = "./modules/database"
 
