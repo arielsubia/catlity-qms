@@ -25,6 +25,18 @@ KB_ENV = {
 }
 
 
+def test_image_copies_match_the_lambda_sources() -> None:
+    """The Fargate image only contains backend/, so the API ships its own copies."""
+    shipped = Path(__file__).resolve().parents[1] / "app" / "onboarding_actions"
+    for name in (
+        "create_tenant.py",
+        "assign_kb.py",
+        "generate_checklists.py",
+        "create_admin_user.py",
+    ):
+        assert (shipped / name).read_bytes() == (HANDLERS / name).read_bytes()
+
+
 def load_handler(name: str) -> ModuleType:
     path = HANDLERS / f"{name}.py"
     spec = importlib.util.spec_from_file_location(f"onboarding_{name}", path)

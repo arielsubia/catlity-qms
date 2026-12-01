@@ -102,3 +102,9 @@ variable "frontend_acm_certificate_arn" {
   type        = string
   default     = ""
 }
+
+variable "api_origin_domain" {
+  description = "Public DNS of the running API task. CloudFront forwards /api/* to this host on port 8000. Empty serves only the frontend bucket. Replace the value when the task is replaced and its public DNS changes."
+  type        = string
+  default     = ""
+}

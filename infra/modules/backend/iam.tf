@@ -6,6 +6,25 @@ locals {
   task_arn      = "arn:aws:ecs:${var.aws_region}:${local.account_id}:task/${local.cluster_name}/*"
   log_group_arn = "arn:aws:logs:${var.aws_region}:${local.account_id}:log-group:${local.log_group_name}"
   log_write_arn = "arn:aws:logs:${var.aws_region}:${local.account_id}:log-group:${local.log_group_name}:*"
+
+  evidence_bucket_name      = "${var.project_name}-${var.environment}-evidence"
+  evidence_table_name       = "${var.project_name}-${var.environment}-evidence"
+  notifications_table_name  = "${var.project_name}-${var.environment}-notifications"
+  evidence_bucket_arn       = "arn:aws:s3:::${local.evidence_bucket_name}"
+  evidence_table_arn        = "arn:aws:dynamodb:${var.aws_region}:${local.account_id}:table/${local.evidence_table_name}"
+  notifications_table_arn   = "arn:aws:dynamodb:${var.aws_region}:${local.account_id}:table/${local.notifications_table_name}"
+  ses_identity_arn          = "arn:aws:ses:${var.aws_region}:${local.account_id}:identity/arielmsubia@gmail.com"
+  ses_configuration_set_arn = "arn:aws:ses:${var.aws_region}:${local.account_id}:configuration-set/${var.project_name}-${var.environment}-notifications"
+  ses_template_arns = [
+    "arn:aws:ses:${var.aws_region}:${local.account_id}:template/finding-assigned",
+    "arn:aws:ses:${var.aws_region}:${local.account_id}:template/corrective-action-overdue",
+  ]
+  knowledge_base_arns = [
+    for id in values(var.knowledge_base_ids) :
+    "arn:aws:bedrock:${var.aws_region}:${local.account_id}:knowledge-base/${id}"
+  ]
+  database_url_parameter_name = "/${var.project_name}/${var.environment}/database-url"
+  database_url_parameter_arn  = "arn:aws:ssm:${var.aws_region}:${local.account_id}:parameter${local.database_url_parameter_name}"
 }
 
 # --- Task execution: pull the image and write logs ---
@@ -60,13 +79,29 @@ resource "aws_iam_role_policy" "execution" {
           "logs:PutLogEvents",
         ]
         Resource = local.log_write_arn
+      },
+      {
+        Sid      = "ReadDatabaseUrl"
+        Effect   = "Allow"
+        Action   = ["ssm:GetParameter", "ssm:GetParameters"]
+        Resource = local.database_url_parameter_arn
+      },
+      {
+        Sid      = "DecryptDatabaseUrl"
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt"]
+        Resource = "*"
+        Condition = {
+          StringEquals = {
+            "kms:ViaService" = "ssm.${var.aws_region}.amazonaws.com"
+          }
+        }
       }
     ]
   })
 }
 
-# The evidence bucket policy already names this role. Health checks do not
-# call AWS, so the role has no service permissions in this module.
+# The evidence bucket policy already names this role.
 resource "aws_iam_role" "task" {
   name = "${var.project_name}-${var.environment}-backend-task"
 
@@ -83,6 +118,82 @@ resource "aws_iam_role" "task" {
 
   tags = merge(var.tags, {
     Name = "${var.project_name}-${var.environment}-backend-task"
+  })
+}
+
+# The evidence bucket policy already names this role. These actions are the
+# ones the running API calls. QuickSight and the onboarding harness stay out.
+resource "aws_iam_role_policy" "task" {
+  name = "${var.project_name}-${var.environment}-backend-task"
+  role = aws_iam_role.task.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "EvidenceObjects"
+        Effect   = "Allow"
+        Action   = ["s3:PutObject", "s3:GetObject"]
+        Resource = "${local.evidence_bucket_arn}/*"
+      },
+      {
+        Sid      = "EvidenceRows"
+        Effect   = "Allow"
+        Action   = ["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:UpdateItem"]
+        Resource = local.evidence_table_arn
+      },
+      {
+        Sid      = "NotificationRows"
+        Effect   = "Allow"
+        Action   = ["dynamodb:PutItem", "dynamodb:Query", "dynamodb:UpdateItem"]
+        Resource = local.notifications_table_arn
+      },
+      {
+        Sid    = "SendNotificationMail"
+        Effect = "Allow"
+        Action = ["ses:SendTemplatedEmail"]
+        Resource = concat(
+          [local.ses_identity_arn, local.ses_configuration_set_arn],
+          local.ses_template_arns,
+        )
+      },
+      {
+        Sid      = "ReadKnowledgeBases"
+        Effect   = "Allow"
+        Action   = ["bedrock:Retrieve"]
+        Resource = local.knowledge_base_arns
+      },
+      {
+        Sid    = "InvokeReportAndNormative"
+        Effect = "Allow"
+        Action = [
+          "bedrock-agentcore:InvokeHarness",
+          "bedrock-agentcore:InvokeAgentRuntime",
+        ]
+        Resource = [var.normative_harness_arn, var.report_harness_arn]
+      },
+      {
+        Sid    = "CreateTenantUsers"
+        Effect = "Allow"
+        Action = [
+          "cognito-idp:AdminCreateUser",
+          "cognito-idp:AdminSetUserPassword",
+          "cognito-idp:AdminAddUserToGroup",
+        ]
+        Resource = var.cognito_user_pool_arn
+      },
+      {
+        Sid    = "ExecIntoTheTask"
+        Effect = "Allow"
+        Action = [
+          "ssmmessages:CreateControlChannel",
+          "ssmmessages:CreateDataChannel",
+          "ssmmessages:OpenControlChannel",
+          "ssmmessages:OpenDataChannel",
+        ]
+        Resource = "*"
+      }
+    ]
   })
 }
 
@@ -372,6 +483,147 @@ resource "aws_iam_group_policy" "deploy" {
       }
     ]
   })
+}
+
+# Separate from the compute policy so that policy stays under the group size limit.
+# This does not allow a NAT Gateway. The GitHub apply role keeps its own Deny.
+resource "aws_iam_group_policy" "database" {
+  name  = "${var.project_name}-backend-database"
+  group = aws_iam_group.deploy.name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "DevDatabase"
+        Effect = "Allow"
+        Action = [
+          "rds:CreateDBInstance",
+          "rds:DeleteDBInstance",
+          "rds:ModifyDBInstance",
+          "rds:DescribeDBInstances",
+          "rds:AddTagsToResource",
+          "rds:ListTagsForResource",
+          "rds:RemoveTagsFromResource",
+          "rds:CreateDBSubnetGroup",
+          "rds:DeleteDBSubnetGroup",
+          "rds:ModifyDBSubnetGroup",
+          "rds:DescribeDBSubnetGroups",
+        ]
+        Resource = "*"
+      },
+      {
+        Sid    = "DatabaseUrlParameter"
+        Effect = "Allow"
+        Action = [
+          "ssm:PutParameter",
+          "ssm:GetParameter",
+          "ssm:DeleteParameter",
+          "ssm:AddTagsToResource",
+          "ssm:RemoveTagsFromResource",
+          "ssm:ListTagsForResource",
+        ]
+        Resource = local.database_url_parameter_arn
+      },
+      {
+        Sid      = "DescribeParameters"
+        Effect   = "Allow"
+        Action   = ["ssm:DescribeParameters"]
+        Resource = "*"
+      },
+      {
+        Sid      = "EncryptDatabaseUrl"
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey"]
+        Resource = "*"
+        Condition = {
+          StringEquals = {
+            "kms:ViaService" = "ssm.${var.aws_region}.amazonaws.com"
+          }
+        }
+      },
+      {
+        Sid    = "RunMigrationAndSql"
+        Effect = "Allow"
+        Action = [
+          "ecs:RunTask",
+          "ecs:StopTask",
+          "ecs:ExecuteCommand",
+        ]
+        Resource = [
+          local.cluster_arn,
+          local.task_arn,
+          "arn:aws:ecs:${var.aws_region}:${local.account_id}:task-definition/${local.service_name}:*",
+        ]
+      },
+      {
+        Sid      = "PassTaskRoles"
+        Effect   = "Allow"
+        Action   = ["iam:PassRole"]
+        Resource = [aws_iam_role.execution.arn, aws_iam_role.task.arn]
+        Condition = {
+          StringEquals = {
+            "iam:PassedToService" = "ecs-tasks.amazonaws.com"
+          }
+        }
+      }
+    ]
+  })
+}
+
+# The deploy group is already at the 5120-byte inline quota. This group has its own quota.
+# The cost module tags its topic, so CreateTopic also needs sns:TagResource.
+# Budgets has no resource ARN, so those two actions stay on *.
+# IAM groups cannot be tagged.
+resource "aws_iam_group" "budget" {
+  name = "${var.project_name}-budget"
+}
+
+resource "aws_iam_group_policy" "budget" {
+  name  = "${var.project_name}-budget"
+  group = aws_iam_group.budget.name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "BudgetAlertsTopic"
+        Effect = "Allow"
+        Action = [
+          "sns:CreateTopic",
+          "sns:DeleteTopic",
+          "sns:GetTopicAttributes",
+          "sns:SetTopicAttributes",
+          "sns:TagResource",
+          "sns:UntagResource",
+          "sns:ListTagsForResource",
+          "sns:Subscribe",
+          "sns:Unsubscribe",
+          "sns:GetSubscriptionAttributes",
+          "sns:ListSubscriptionsByTopic",
+        ]
+        Resource = "arn:aws:sns:${var.aws_region}:${local.account_id}:${var.project_name}-${var.environment}-budget-alerts"
+      },
+      {
+        Sid    = "MonthlyBudget"
+        Effect = "Allow"
+        Action = [
+          "budgets:ModifyBudget",
+          "budgets:ViewBudget",
+          "budgets:TagResource",
+          "budgets:UntagResource",
+          "budgets:ListTagsForResource",
+        ]
+        Resource = "*"
+      }
+    ]
+  })
+}
+
+resource "aws_iam_group_membership" "budget" {
+  name  = "${var.project_name}-budget"
+  users = [var.deployer_user_name]
+  group = aws_iam_group.budget.name
 }
 
 resource "aws_iam_group_membership" "deploy" {

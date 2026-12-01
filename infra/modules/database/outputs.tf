@@ -17,3 +17,8 @@ output "rds_instance_id" {
   description = "RDS instance identifier"
   value       = aws_db_instance.main.id
 }
+
+output "database_url_parameter_arn" {
+  description = "SSM parameter that holds the SQLAlchemy URL. The value is not an output."
+  value       = aws_ssm_parameter.database_url.arn
+}

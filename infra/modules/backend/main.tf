@@ -133,9 +133,24 @@ resource "aws_ecs_task_definition" "backend" {
         }
       }
       environment = [
+        { name = "AWS_DEFAULT_REGION", value = var.aws_region },
+        { name = "COGNITO_USER_POOL_ID", value = var.cognito_user_pool_id },
+        { name = "COGNITO_APP_CLIENT_ID", value = var.cognito_app_client_id },
+        { name = "EVIDENCE_BUCKET_NAME", value = local.evidence_bucket_name },
+        { name = "EVIDENCE_TABLE_NAME", value = local.evidence_table_name },
+        { name = "NOTIFICATIONS_TABLE_NAME", value = local.notifications_table_name },
+        { name = "NORMATIVE_HARNESS_ARN", value = var.normative_harness_arn },
+        { name = "NORMATIVE_KB_COMMON_ID", value = var.knowledge_base_ids.common },
+        { name = "NORMATIVE_KB_AUTOMOTIVE_ID", value = var.knowledge_base_ids.automotive },
+        { name = "NORMATIVE_KB_PHARMACEUTICAL_ID", value = var.knowledge_base_ids.pharmaceutical },
+        { name = "REPORT_HARNESS_ARN", value = var.report_harness_arn },
+        { name = "CORS_ORIGINS", value = "http://localhost:5173,${var.app_public_url}" },
+        { name = "APP_PUBLIC_URL", value = var.app_public_url },
+      ]
+      secrets = [
         {
-          name  = "AWS_DEFAULT_REGION"
-          value = var.aws_region
+          name      = "DATABASE_URL"
+          valueFrom = local.database_url_parameter_arn
         }
       ]
     }
@@ -173,6 +188,9 @@ resource "aws_ecs_service" "backend" {
     security_groups  = [var.ecs_security_group_id]
     assign_public_ip = true
   }
+
+  # SQL for the dev trial runs inside this task. The RDS instance has no public IP.
+  enable_execute_command = true
 
   tags = merge(var.tags, {
     Name = local.service_name

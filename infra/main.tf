@@ -19,6 +19,10 @@ module "backend" {
   desired_count         = var.backend_desired_count
   github_oidc_subject   = var.github_oidc_subject
   deployer_user_name    = var.deployer_user_name
+  cognito_user_pool_id  = module.cognito.user_pool_id
+  cognito_app_client_id = module.cognito.app_client_id
+  cognito_user_pool_arn = module.cognito.user_pool_arn
+  app_public_url        = local.app_public_url
   tags                  = local.common_tags
 }
 
@@ -31,6 +35,7 @@ module "frontend" {
   acm_certificate_arn = var.frontend_acm_certificate_arn
   github_oidc_subject = var.github_oidc_subject
   deployer_user_name  = var.deployer_user_name
+  api_origin_domain   = var.api_origin_domain
   tags                = local.common_tags
 }
 
@@ -52,6 +57,7 @@ module "database" {
   private_subnet_ids    = module.networking.private_subnet_ids
   rds_security_group_id = module.networking.rds_security_group_id
   instance_class        = "db.t3.micro"
+  db_name               = "catlity_qms"
   db_username           = var.db_username
   db_password           = var.db_password
   tags                  = local.common_tags
@@ -80,9 +86,10 @@ module "cost" {
 module "evidence" {
   source = "./modules/evidence"
 
-  project_name = var.project_name
-  environment  = var.environment
-  tags         = local.common_tags
+  project_name         = var.project_name
+  environment          = var.environment
+  cors_allowed_origins = ["http://localhost:5173", local.app_public_url]
+  tags                 = local.common_tags
 }
 
 module "knowledge_base" {
