@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     app_name: str = "Catlity QMS"
     app_version: str = "0.1.0"
     debug: bool = False
+    cors_origins: str = "http://localhost:5173,http://localhost:3000"
 
     # Database
     database_url: str = "postgresql://catlity:catlity_dev@localhost:5432/catlity_qms"
@@ -48,6 +49,11 @@ class Settings(BaseSettings):
     quicksight_aws_account_id: str = "265751834002"
     quicksight_dashboard_id: str = "catlity-qms-dev-kpis"
     quicksight_namespace: str = "default"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        """Browser origins allowed to call the API, from CORS_ORIGINS."""
+        return [item.strip() for item in self.cors_origins.split(",") if item.strip()]
 
     @property
     def cognito_issuer(self) -> str:

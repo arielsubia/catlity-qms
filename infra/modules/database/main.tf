@@ -48,3 +48,21 @@ resource "aws_db_instance" "main" {
     Name = "${var.project_name}-${var.environment}-postgres"
   })
 }
+
+# The task reads this at start. The password stays out of the task definition text.
+resource "aws_ssm_parameter" "database_url" {
+  name = "/${var.project_name}/${var.environment}/database-url"
+  type = "SecureString"
+  value = format(
+    "postgresql://%s:%s@%s:%s/%s",
+    urlencode(var.db_username),
+    urlencode(var.db_password),
+    aws_db_instance.main.address,
+    aws_db_instance.main.port,
+    aws_db_instance.main.db_name,
+  )
+
+  tags = merge(var.tags, {
+    Name = "${var.project_name}-${var.environment}-database-url"
+  })
+}

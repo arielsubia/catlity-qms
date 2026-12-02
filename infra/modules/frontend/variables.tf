@@ -35,6 +35,12 @@ variable "deployer_user_name" {
   type        = string
 }
 
+variable "api_origin_domain" {
+  description = "Public DNS of the running API task. Empty skips the /api/* behavior. The task listens on port 8000 and has no HTTPS certificate."
+  type        = string
+  default     = ""
+}
+
 variable "tags" {
   description = "Common tags to apply to all resources"
   type        = map(string)

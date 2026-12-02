@@ -1,10 +1,11 @@
 """Onboarding session for a new organization.
 
 The harness ``Onboarding_Assistant`` and its four Lambdas are defined and not
-applied. This service calls the same four Python functions. It does not call
-``invoke_harness`` and it does not call ``bedrock:GetKnowledgeBase``. The
-knowledge base ids are the ones already applied. ``assign_kb`` only checks
-that the industry is known and returns common plus that industry.
+applied. This service calls the same four Python functions, from the copies
+shipped in the image. It does not call ``invoke_harness`` and it does not call
+``bedrock:GetKnowledgeBase``. The knowledge base ids are the ones already
+applied. ``assign_kb`` only checks that the industry is known and returns
+common plus that industry.
 
 The session lives in this process. A restart drops an unfinished session.
 The tenant, the starter checklist, and the admin user are written together,
@@ -39,9 +40,9 @@ ASK_ORGANIZATION = (
 )
 ASK_ADMIN = "Send the administrator full name and email, separated by a comma."
 
-_HANDLERS = (
-    Path(__file__).resolve().parents[3] / "infra" / "modules" / "bedrock" / "onboarding"
-)
+# The Docker build context is backend/, so the image cannot see infra/.
+# These copies match infra/modules/bedrock/onboarding. A test keeps them equal.
+_HANDLERS = Path(__file__).resolve().parents[1] / "onboarding_actions"
 _MODULES: dict[str, ModuleType] = {}
 _SESSIONS: dict[str, "OnboardingSession"] = {}
 _LOCK = threading.Lock()

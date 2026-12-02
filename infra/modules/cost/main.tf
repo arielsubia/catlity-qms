@@ -44,7 +44,7 @@ resource "aws_budgets_budget" "monthly" {
 
   cost_filter {
     name   = "TagKeyValue"
-    values = ["user:Project$${var.project_name}"]
+    values = [format("user:Project$%s", var.project_name)]
   }
 
   notification {

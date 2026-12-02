@@ -2,6 +2,12 @@ locals {
   bucket_name       = "${var.project_name}-${var.environment}-frontend"
   use_custom_domain = var.domain_name != ""
   origin_id         = "frontend-s3"
+  api_origin_id     = "backend-task"
+  forward_api       = var.api_origin_domain != ""
+  # Managed-AllViewerExceptHostHeader. The id is the same in every account.
+  # Looking it up by name needs cloudfront:ListOriginRequestPolicies, which the
+  # deploy group does not have until this module is applied.
+  all_viewer_except_host_policy_id = "b689b0a8-53d0-40ab-baf2-68738e2966ac"
 }
 
 # --- Private bucket. CloudFront is the only reader. ---
@@ -58,6 +64,32 @@ data "aws_cloudfront_cache_policy" "caching_optimized" {
   name = "Managed-CachingOptimized"
 }
 
+data "aws_cloudfront_cache_policy" "caching_disabled" {
+  name = "Managed-CachingDisabled"
+}
+
+# React routes have no file in the bucket. This runs only on the S3 behavior,
+# so a 404 from /api/* stays a 404. A distribution-wide error page would hide it.
+resource "aws_cloudfront_function" "spa_routes" {
+  name    = "${var.project_name}-${var.environment}-spa-routes"
+  runtime = "cloudfront-js-2.0"
+  comment = "Serve index.html for React routes"
+  publish = true
+  code    = <<-EOT
+    function handler(event) {
+      var request = event.request;
+      var uri = request.uri;
+      if (uri === "/" || uri.lastIndexOf(".") > uri.lastIndexOf("/")) {
+        return request;
+      }
+      request.uri = "/index.html";
+      return request;
+    }
+  EOT
+
+  depends_on = [aws_iam_group_policy.deploy]
+}
+
 resource "aws_cloudfront_distribution" "frontend" {
   enabled             = true
   is_ipv6_enabled     = true
@@ -83,6 +115,40 @@ resource "aws_cloudfront_distribution" "frontend" {
     origin_access_control_id = aws_cloudfront_origin_access_control.frontend.id
   }
 
+  # The task has a public IPv4 and no certificate. CloudFront is the HTTPS
+  # endpoint the browser calls. The DNS changes when the task is replaced.
+  dynamic "origin" {
+    for_each = local.forward_api ? [var.api_origin_domain] : []
+
+    content {
+      domain_name = origin.value
+      origin_id   = local.api_origin_id
+
+      custom_origin_config {
+        http_port              = 8000
+        https_port             = 443
+        origin_protocol_policy = "http-only"
+        origin_ssl_protocols   = ["TLSv1.2"]
+        origin_read_timeout    = 60
+      }
+    }
+  }
+
+  dynamic "ordered_cache_behavior" {
+    for_each = local.forward_api ? [1] : []
+
+    content {
+      path_pattern             = "/api/*"
+      target_origin_id         = local.api_origin_id
+      viewer_protocol_policy   = "redirect-to-https"
+      allowed_methods          = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"]
+      cached_methods           = ["GET", "HEAD"]
+      compress                 = true
+      cache_policy_id          = data.aws_cloudfront_cache_policy.caching_disabled.id
+      origin_request_policy_id = local.all_viewer_except_host_policy_id
+    }
+  }
+
   default_cache_behavior {
     target_origin_id       = local.origin_id
     viewer_protocol_policy = "redirect-to-https"
@@ -90,22 +156,11 @@ resource "aws_cloudfront_distribution" "frontend" {
     cached_methods         = ["GET", "HEAD"]
     compress               = true
     cache_policy_id        = data.aws_cloudfront_cache_policy.caching_optimized.id
-  }
 
-  # S3 returns 403 for a missing key when the bucket is private. The React
-  # router still needs index.html for a path such as /audits.
-  custom_error_response {
-    error_code            = 403
-    response_code         = 200
-    response_page_path    = "/index.html"
-    error_caching_min_ttl = 0
-  }
-
-  custom_error_response {
-    error_code            = 404
-    response_code         = 200
-    response_page_path    = "/index.html"
-    error_caching_min_ttl = 0
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.spa_routes.arn
+    }
   }
 
   restrictions {

@@ -159,6 +159,13 @@ resource "aws_iam_group_policy" "deploy" {
           "cloudfront:ListOriginAccessControls",
           "cloudfront:GetCachePolicy",
           "cloudfront:ListCachePolicies",
+          "cloudfront:CreateFunction",
+          "cloudfront:DescribeFunction",
+          "cloudfront:GetFunction",
+          "cloudfront:UpdateFunction",
+          "cloudfront:PublishFunction",
+          "cloudfront:DeleteFunction",
+          "cloudfront:ListFunctions",
         ]
         Resource = "*"
       },
