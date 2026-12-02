@@ -50,7 +50,7 @@ export const LoginPage = () => {
           className="auth-alert"
           title={
             `Your organization is registered. ${created.fullName} (${created.email}) ` +
-            'cannot sign in yet: this account has no password.'
+            'can sign in with the password from registration.'
           }
         />
       )}

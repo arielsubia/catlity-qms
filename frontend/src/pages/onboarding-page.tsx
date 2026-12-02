@@ -125,12 +125,13 @@ export const OnboardingPage = () => {
     }
 
     const typingId = nextId()
+    const shown = flags?.password_requested ? '••••••••' : message
     setDraft('')
     setError(null)
     setPending(true)
     setMessages((current) => [
       ...current,
-      { id: nextId(), kind: 'user', text: message },
+      { id: nextId(), kind: 'user', text: shown },
       { id: typingId, kind: 'typing' },
     ])
 
@@ -173,6 +174,7 @@ export const OnboardingPage = () => {
     kb_assigned: false,
     checklists_created: false,
     admin_created: false,
+    password_requested: false,
     session_id: '',
     reply: '',
     knowledge_base_ids: null,
@@ -205,20 +207,37 @@ export const OnboardingPage = () => {
         )}
       />
       <div className="ai-agent-composer">
-        <Input.TextArea
-          rows={3}
-          value={draft}
-          placeholder="North Plant, automotive"
-          aria-label="Message"
-          disabled={pending || sessionId === null}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault()
-              void send()
-            }
-          }}
-        />
+        {progress.password_requested ? (
+          <Input.Password
+            value={draft}
+            placeholder="Password"
+            aria-label="Password"
+            autoComplete="new-password"
+            disabled={pending || sessionId === null}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                void send()
+              }
+            }}
+          />
+        ) : (
+          <Input.TextArea
+            rows={3}
+            value={draft}
+            placeholder="North Plant, automotive"
+            aria-label="Message"
+            disabled={pending || sessionId === null}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                void send()
+              }
+            }}
+          />
+        )}
         <Button
           type="primary"
           onClick={() => {

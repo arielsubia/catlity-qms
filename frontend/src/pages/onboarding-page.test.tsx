@@ -34,6 +34,7 @@ const opened: OnboardingSession = {
   kb_assigned: false,
   checklists_created: false,
   admin_created: false,
+  password_requested: false,
   knowledge_base_ids: null,
   tenant_id: null,
 }
@@ -118,6 +119,15 @@ describe('OnboardingPage', () => {
       .mockResolvedValueOnce({
         ...opened,
         reply:
+          'Send the administrator password. It needs at least 12 characters, with an uppercase letter, a lowercase letter, a number, and a symbol.',
+        industry_selected: true,
+        kb_assigned: true,
+        checklists_created: true,
+        password_requested: true,
+      })
+      .mockResolvedValueOnce({
+        ...opened,
+        reply:
           'North Plant is active in automotive. Knowledge bases: common OTQJ8TMBNI. Administrator: Ada Lovelace <ada@north.example>.',
         industry_selected: true,
         kb_assigned: true,
@@ -136,11 +146,20 @@ describe('OnboardingPage', () => {
       'Ada Lovelace, ada@north.example',
     )
     await user.click(screen.getByRole('button', { name: 'Send' }))
+    expect(
+      await screen.findByText(/Send the administrator password/),
+    ).toBeInTheDocument()
 
+    await user.type(screen.getByLabelText('Password'), 'PharmaPhil-2026!')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+
+    expect(sendOnboardingMessage).toHaveBeenLastCalledWith('session-1', 'PharmaPhil-2026!')
+    expect(screen.getByText('••••••••')).toBeInTheDocument()
+    expect(screen.queryByText('PharmaPhil-2026!')).not.toBeInTheDocument()
     expect(await screen.findByText('Sign in to Catlity QMS')).toBeInTheDocument()
     expect(
       screen.getByText(
-        'Your organization is registered. Ada Lovelace (ada@north.example) cannot sign in yet: this account has no password.',
+        'Your organization is registered. Ada Lovelace (ada@north.example) can sign in with the password from registration.',
       ),
     ).toBeInTheDocument()
     expect(screen.getByLabelText('Email')).toHaveValue('ada@north.example')

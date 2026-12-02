@@ -7,6 +7,7 @@ export interface OnboardingSession {
   kb_assigned: boolean
   checklists_created: boolean
   admin_created: boolean
+  password_requested: boolean
   knowledge_base_ids: Record<string, string> | null
   tenant_id: string | null
 }
