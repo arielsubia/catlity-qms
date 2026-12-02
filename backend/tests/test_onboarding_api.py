@@ -11,7 +11,10 @@ from sqlalchemy.orm import Session
 from app.models.checklist import Checklist, ChecklistItem
 from app.models.tenant import Tenant
 from app.models.user import User
+from app.services import cognito
 from app.services.onboarding import reset_sessions
+
+VALID_PASSWORD = "PharmaPhil-2026!"
 
 AUTOMOTIVE_BASES = {
     "common": "OTQJ8TMBNI",
@@ -30,6 +33,39 @@ def clean_sessions() -> Generator[None, None, None]:
     reset_sessions()
 
 
+@pytest.fixture
+def cognito_users(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, str]]:
+    """Stand-in for the user pool. The route must not call Cognito."""
+    created: list[dict[str, str]] = []
+
+    def fake_register_user(
+        *,
+        email: str,
+        password: str,
+        tenant_id: str,
+        role: str,
+    ) -> str:
+        created.append(
+            {
+                "email": email,
+                "password": password,
+                "tenant_id": tenant_id,
+                "role": role,
+            }
+        )
+        return "cognito-sub-1"
+
+    monkeypatch.setattr(cognito, "register_user", fake_register_user)
+    return created
+
+
+def send_password(client: TestClient, session_id: str, password: str = VALID_PASSWORD):
+    return client.post(
+        "/api/v1/onboarding/message",
+        json={"session_id": session_id, "message": password},
+    )
+
+
 def start(client: TestClient) -> str:
     response = client.post("/api/v1/onboarding/start")
     assert response.status_code == 201
@@ -38,6 +74,7 @@ def start(client: TestClient) -> str:
     assert body["kb_assigned"] is False
     assert body["checklists_created"] is False
     assert body["admin_created"] is False
+    assert body["password_requested"] is False
     assert body["tenant_id"] is None
     return body["session_id"]
 
@@ -90,6 +127,7 @@ def test_organization_message_sets_three_flags_and_the_knowledge_bases(
     assert body["kb_assigned"] is True
     assert body["checklists_created"] is True
     assert body["admin_created"] is False
+    assert body["password_requested"] is False
     assert body["knowledge_base_ids"] == AUTOMOTIVE_BASES
     assert body["tenant_id"] is None
     assert db.query(Tenant).count() == 0
@@ -116,9 +154,10 @@ def test_a_missing_industry_leaves_the_session_unchanged(
     assert db.query(Tenant).count() == 0
 
 
-def test_admin_message_creates_an_active_tenant_checklist_and_admin(
+def test_admin_message_waits_for_a_password(
     client: TestClient,
     db: Session,
+    cognito_users: list[dict[str, str]],
 ) -> None:
     session_id = start(client)
     client.post(
@@ -133,7 +172,34 @@ def test_admin_message_creates_an_active_tenant_checklist_and_admin(
 
     assert response.status_code == 200
     body = response.json()
+    assert body["admin_created"] is False
+    assert body["password_requested"] is True
+    assert "password" in body["reply"]
+    assert db.query(Tenant).count() == 0
+    assert cognito_users == []
+
+
+def test_password_creates_an_active_tenant_checklist_and_admin(
+    client: TestClient,
+    db: Session,
+    cognito_users: list[dict[str, str]],
+) -> None:
+    session_id = start(client)
+    client.post(
+        "/api/v1/onboarding/message",
+        json={"session_id": session_id, "message": "North Plant, automotive"},
+    )
+    client.post(
+        "/api/v1/onboarding/message",
+        json={"session_id": session_id, "message": "Ada Lovelace, ada@north.example"},
+    )
+
+    response = send_password(client, session_id)
+
+    assert response.status_code == 200
+    body = response.json()
     assert body["admin_created"] is True
+    assert body["password_requested"] is False
     assert body["industry_selected"] is True
     assert body["kb_assigned"] is True
     assert body["checklists_created"] is True
@@ -156,7 +222,15 @@ def test_admin_message_creates_an_active_tenant_checklist_and_admin(
     assert admin.full_name == "Ada Lovelace"
     assert admin.role == "admin"
     assert admin.is_active is True
-    assert admin.cognito_sub is None
+    assert admin.cognito_sub == "cognito-sub-1"
+    assert cognito_users == [
+        {
+            "email": "ada@north.example",
+            "password": VALID_PASSWORD,
+            "tenant_id": tenant.id,
+            "role": "admin",
+        }
+    ]
 
 
 def test_pharmaceutical_assigns_the_pharmaceutical_knowledge_base(
@@ -173,9 +247,110 @@ def test_pharmaceutical_assigns_the_pharmaceutical_knowledge_base(
     assert response.json()["knowledge_base_ids"] == PHARMACEUTICAL_BASES
 
 
+def test_pharmaphil_assigns_gmp_and_creates_the_admin(
+    client: TestClient,
+    db: Session,
+    cognito_users: list[dict[str, str]],
+) -> None:
+    session_id = start(client)
+    client.post(
+        "/api/v1/onboarding/message",
+        json={"session_id": session_id, "message": "PharmaPhil, pharmaceutical"},
+    )
+    client.post(
+        "/api/v1/onboarding/message",
+        json={"session_id": session_id, "message": "Grace Hopper, grace@pharmaphil.example"},
+    )
+
+    response = send_password(client, session_id)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["admin_created"] is True
+    assert body["knowledge_base_ids"] == PHARMACEUTICAL_BASES
+    tenant = db.query(Tenant).filter(Tenant.id == body["tenant_id"]).one()
+    assert tenant.name == "PharmaPhil"
+    assert tenant.industry == "pharmaceutical"
+    items = (
+        db.query(ChecklistItem)
+        .join(Checklist, ChecklistItem.checklist_id == Checklist.id)
+        .filter(Checklist.tenant_id == tenant.id)
+        .order_by(ChecklistItem.order)
+        .all()
+    )
+    assert [item.clause_reference for item in items] == [
+        "quality-policy",
+        "roles",
+        "documents",
+        "batch-record",
+        "training",
+    ]
+    admin = db.query(User).filter(User.tenant_id == tenant.id).one()
+    assert admin.role == "admin"
+    assert admin.cognito_sub == "cognito-sub-1"
+    assert cognito_users[0]["tenant_id"] == tenant.id
+    assert cognito_users[0]["role"] == "admin"
+
+
+def test_a_weak_password_does_not_write(
+    client: TestClient,
+    db: Session,
+    cognito_users: list[dict[str, str]],
+) -> None:
+    session_id = start(client)
+    client.post(
+        "/api/v1/onboarding/message",
+        json={"session_id": session_id, "message": "PharmaPhil, pharmaceutical"},
+    )
+    client.post(
+        "/api/v1/onboarding/message",
+        json={"session_id": session_id, "message": "Grace Hopper, grace@pharmaphil.example"},
+    )
+
+    response = send_password(client, session_id, "short")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["admin_created"] is False
+    assert body["password_requested"] is True
+    assert body["tenant_id"] is None
+    assert db.query(Tenant).count() == 0
+    assert cognito_users == []
+
+
+def test_a_cognito_rejection_rolls_back(
+    client: TestClient,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail(**_kwargs: str) -> str:
+        raise cognito.CognitoError("Service unavailable")
+
+    monkeypatch.setattr(cognito, "register_user", fail)
+    session_id = start(client)
+    client.post(
+        "/api/v1/onboarding/message",
+        json={"session_id": session_id, "message": "PharmaPhil, pharmaceutical"},
+    )
+    client.post(
+        "/api/v1/onboarding/message",
+        json={"session_id": session_id, "message": "Grace Hopper, grace@pharmaphil.example"},
+    )
+
+    response = send_password(client, session_id)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["admin_created"] is False
+    assert body["password_requested"] is True
+    assert db.query(Tenant).count() == 0
+    assert db.query(User).count() == 0
+
+
 def test_a_completed_session_does_not_create_another_tenant(
     client: TestClient,
     db: Session,
+    cognito_users: list[dict[str, str]],
 ) -> None:
     session_id = start(client)
     client.post(
@@ -186,10 +361,11 @@ def test_a_completed_session_does_not_create_another_tenant(
         "/api/v1/onboarding/message",
         json={"session_id": session_id, "message": "Ada Lovelace, ada@north.example"},
     )
+    send_password(client, session_id)
 
     response = client.post(
         "/api/v1/onboarding/message",
-        json={"session_id": session_id, "message": "Ada Lovelace, ada@north.example"},
+        json={"session_id": session_id, "message": VALID_PASSWORD},
     )
 
     assert response.status_code == 200

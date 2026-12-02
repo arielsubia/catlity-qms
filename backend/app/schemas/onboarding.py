@@ -25,5 +25,6 @@ class OnboardingResponse(BaseModel):
     kb_assigned: bool
     checklists_created: bool
     admin_created: bool
+    password_requested: bool
     knowledge_base_ids: dict[str, str] | None = None
     tenant_id: str | None = None

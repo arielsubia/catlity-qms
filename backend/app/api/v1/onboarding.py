@@ -27,6 +27,7 @@ def _response(view: OnboardingView) -> OnboardingResponse:
         kb_assigned=view.kb_assigned,
         checklists_created=view.checklists_created,
         admin_created=view.admin_created,
+        password_requested=view.password_requested,
         knowledge_base_ids=view.knowledge_base_ids,
         tenant_id=view.tenant_id,
     )
@@ -47,7 +48,7 @@ def send_onboarding_message(
     body: OnboardingMessageRequest,
     db: Session = Depends(get_db),
 ) -> OnboardingResponse:
-    """Store the next fact. The last step writes the tenant and the admin."""
+    """Store the next fact. The password step writes the tenant and the admin."""
     try:
         view = continue_session(db, session_id=body.session_id, message=body.message)
     except SessionNotFound as exc:

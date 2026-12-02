@@ -35,6 +35,7 @@ describe('onboarding api', () => {
         kb_assigned: false,
         checklists_created: false,
         admin_created: false,
+        password_requested: false,
         knowledge_base_ids: null,
         tenant_id: null,
       }),

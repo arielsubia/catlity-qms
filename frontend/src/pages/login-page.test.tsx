@@ -87,7 +87,7 @@ describe('LoginPage', () => {
 
     expect(
       screen.getByText(
-        'Your organization is registered. Ada Lovelace (ada@north.example) cannot sign in yet: this account has no password.',
+        'Your organization is registered. Ada Lovelace (ada@north.example) can sign in with the password from registration.',
       ),
     ).toBeInTheDocument()
     expect(screen.getByLabelText('Email')).toHaveValue('ada@north.example')

@@ -8,9 +8,11 @@ applied. ``assign_kb`` only checks that the industry is known and returns
 common plus that industry.
 
 The session lives in this process. A restart drops an unfinished session.
-The tenant, the starter checklist, and the admin user are written together,
-in the local database, when the administrator name and email are accepted.
-No Cognito user is created.
+The name and email are kept until the password is accepted. One transaction
+then writes the tenant, the starter checklist, and the admin user. Before
+the commit, Cognito creates that admin in the existing user pool and the
+returned sub is stored. A rejected password or a rejected Cognito call
+leaves the database unchanged.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ from app.core.config import settings
 from app.models.checklist import Checklist, ChecklistItem
 from app.models.tenant import Tenant
 from app.models.user import User
+from app.services import cognito
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +42,12 @@ ASK_ORGANIZATION = (
     "The industry is automotive or pharmaceutical."
 )
 ASK_ADMIN = "Send the administrator full name and email, separated by a comma."
+ASK_PASSWORD = (
+    "Send the administrator password. It needs at least 12 characters, "
+    "with an uppercase letter, a lowercase letter, a number, and a symbol."
+)
+MIN_PASSWORD_LENGTH = 12
+COGNITO_EMAIL_TAKEN = "A user with this email already exists"
 
 # The Docker build context is backend/, so the image cannot see infra/.
 # These copies match infra/modules/bedrock/onboarding. A test keeps them equal.
@@ -76,6 +85,7 @@ class OnboardingSession:
     checklist_items: list[dict[str, str]] | None = None
     admin_name: str | None = None
     admin_email: str | None = None
+    password_requested: bool = False
     tenant_id: str | None = None
 
 
@@ -89,6 +99,7 @@ class OnboardingView:
     kb_assigned: bool
     checklists_created: bool
     admin_created: bool
+    password_requested: bool
     knowledge_base_ids: dict[str, str] | None
     tenant_id: str | None
 
@@ -125,7 +136,10 @@ def continue_session(db: Session, *, session_id: str, message: str) -> Onboardin
         if not session.checklists_created:
             _apply_organization(session, message)
             return _view(session)
-        _apply_admin(db, session, message)
+        if not session.password_requested:
+            _apply_admin(db, session, message)
+            return _view(session)
+        _apply_password(db, session, message)
         return _view(session)
 
 
@@ -208,16 +222,52 @@ def _apply_admin(db: Session, session: OnboardingSession, message: str) -> None:
         return
     if _email_exists(db, created["email"]):
         raise EmailAlreadyUsed(created["email"])
+    session.admin_name = created["full_name"]
+    session.admin_email = created["email"]
+    session.password_requested = True
+    session.reply = ASK_PASSWORD
+
+
+def _acceptable_password(value: str) -> bool:
+    """Match the pool rule: 12 characters, upper, lower, digit, and symbol."""
+    if len(value) < MIN_PASSWORD_LENGTH:
+        return False
+    return (
+        any(char.islower() for char in value)
+        and any(char.isupper() for char in value)
+        and any(char.isdigit() for char in value)
+        and any(not char.isalnum() for char in value)
+    )
+
+
+def _apply_password(db: Session, session: OnboardingSession, password: str) -> None:
+    """Create the organization only after Cognito accepts the admin."""
+    if not _acceptable_password(password):
+        session.reply = f"That password is not strong enough. {ASK_PASSWORD}"
+        return
+    admin = {
+        "full_name": session.admin_name or "",
+        "email": session.admin_email or "",
+    }
     try:
-        tenant = _write_organization(db, session, created)
+        tenant = _write_organization(db, session, admin, password)
+    except cognito.CognitoError as exc:
+        db.rollback()
+        if str(exc) == COGNITO_EMAIL_TAKEN:
+            raise EmailAlreadyUsed(admin["email"]) from exc
+        logger.warning("onboarding cognito create failed")
+        session.reply = (
+            "The administrator could not be created in the sign-in directory. "
+            f"{ASK_PASSWORD}"
+        )
+        return
     except SQLAlchemyError as exc:
         db.rollback()
         logger.warning("onboarding write failed: %s", exc)
         raise OnboardingWriteError("Onboarding could not be saved") from exc
-    session.admin_name = created["full_name"]
-    session.admin_email = created["email"]
     session.tenant_id = tenant.id
     session.admin_created = True
+    session.password_requested = False
     session.reply = _summary(session)
 
 
@@ -229,8 +279,9 @@ def _write_organization(
     db: Session,
     session: OnboardingSession,
     admin: dict[str, str],
+    password: str,
 ) -> Tenant:
-    """Insert the active tenant, its checklist, and the admin user."""
+    """Insert the tenant and checklist, then the admin with its Cognito sub."""
     tenant = Tenant(
         name=session.organization_name or "",
         industry=session.industry or "",
@@ -256,16 +307,25 @@ def _write_organization(
                 is_mandatory=True,
             )
         )
-    db.add(
-        User(
-            tenant_id=tenant.id,
-            cognito_sub=None,
-            email=admin["email"],
-            full_name=admin["full_name"],
-            role="admin",
-            is_active=True,
-        )
+    user = User(
+        tenant_id=tenant.id,
+        cognito_sub=None,
+        email=admin["email"],
+        full_name=admin["full_name"],
+        role="admin",
+        is_active=True,
     )
+    db.add(user)
+    db.flush()
+    sub = cognito.register_user(
+        email=admin["email"],
+        password=password,
+        tenant_id=tenant.id,
+        role="admin",
+    )
+    if not sub:
+        raise cognito.CognitoError("Cognito did not return a user id")
+    user.cognito_sub = sub
     db.commit()
     return tenant
 
@@ -289,6 +349,7 @@ def _view(session: OnboardingSession) -> OnboardingView:
         kb_assigned=session.kb_assigned,
         checklists_created=session.checklists_created,
         admin_created=session.admin_created,
+        password_requested=session.password_requested,
         knowledge_base_ids=ids,
         tenant_id=session.tenant_id,
     )
