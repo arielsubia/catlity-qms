@@ -6,7 +6,7 @@ budget_alert_email = "arielmsubia@gmail.com"
 ses_sender_email   = "arielmsubia@gmail.com"
 
 # Public DNS of the running Fargate task. Update this when that task is replaced.
-api_origin_domain = "ec2-34-205-55-26.compute-1.amazonaws.com"
+api_origin_domain = "ec2-3-235-90-108.compute-1.amazonaws.com"
 
 # db_username and db_password should be provided via:
 # - Environment variables: TF_VAR_db_username, TF_VAR_db_password

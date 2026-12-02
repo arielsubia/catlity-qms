@@ -159,7 +159,7 @@ terraform apply -var-file=environments/dev/terraform.tfvars \
 
 The first apply only creates the group. The second creates the bucket, the distribution, and the deploy role. The distribution takes several minutes to reach `Deployed`. Check it with `curl -I https://<distribution-domain>`. Set the repository variables `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_APP_CLIENT_ID`, and `VITE_API_BASE_URL` before the first push to `main` so the bundle points at Cognito and the API. Those values are public in the built JavaScript. The diagram source is `docs/diagrams/frontend-hosting-flow.drawio`.
 
-The distribution `E26OY5WCW9GIV0` is deployed at `https://du16aw70e7t3w.cloudfront.net`. `/api/*` is forwarded to `ec2-34-205-55-26.compute-1.amazonaws.com` on port 8000. The published bundle uses that CloudFront origin as `VITE_API_BASE_URL`. Replace `api_origin_domain` when the task public DNS changes.
+The distribution `E26OY5WCW9GIV0` is deployed at `https://du16aw70e7t3w.cloudfront.net`. `/api/*` is forwarded to `ec2-3-235-90-108.compute-1.amazonaws.com` on port 8000. The published bundle uses that CloudFront origin as `VITE_API_BASE_URL`. Replace `api_origin_domain` when the task public DNS changes.
 
 ## Infrastructure pipeline
 
