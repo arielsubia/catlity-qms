@@ -131,7 +131,7 @@ terraform apply -var-file=environments/dev/terraform.tfvars \
   -target=module.database
 ```
 
-Those two applies are in place. The budget `catlity-qms-dev-monthly-budget` emails `arielmsubia@gmail.com` and does not stop a resource. The instance `catlity-qms-dev-postgres` is PostgreSQL 16.4, private, and holds database `catlity_qms`. Alembic revisions 001 through 007 ran from a one-off task. `psql` inside the service task listed the twelve tables. `enable_execute_command` is on. The onboarding wizard wrote the organization North Plant into that database. The NAT Gateway and QuickSight stay unapplied. The evidence bucket CORS is applied for `http://localhost:5173` and `https://du16aw70e7t3w.cloudfront.net`. The diagram source is `docs/diagrams/infrastructure-current.drawio`. Read the plan and stop if it creates a NAT Gateway, changes User Pool `us-east-1_oa6gNvB4B`, or includes `module.quicksight`.
+Those two applies are in place. The budget `catlity-qms-dev-monthly-budget` emails `arielmsubia@gmail.com` and does not stop a resource. The instance `catlity-qms-dev-postgres` is PostgreSQL 16.4, private, and holds database `catlity_qms`. Alembic revisions 001 through 007 ran from a one-off task. `psql` inside the service task listed the twelve tables. `enable_execute_command` is on. The onboarding wizard wrote the organization North Plant into that database. The NAT Gateway and QuickSight stay unapplied. The evidence bucket CORS is applied for `http://localhost:5173` and `https://du16aw70e7t3w.cloudfront.net`. The diagram is `docs/diagrams/infrastructure-current.png`. Read the plan and stop if it creates a NAT Gateway, changes User Pool `us-east-1_oa6gNvB4B`, or includes `module.quicksight`.
 
 ## Frontend deploy
 
