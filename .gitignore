@@ -4,6 +4,10 @@
 # Cursor (local project rules — not for public repo)
 .cursor/
 
+# Agent instructions for local AI assistance (not for public repo)
+/AGENTS.md
+/infra/AGENTS.md
+
 # Scrum planning (internal — not for public repo)
 docs/SCRUM.md
 docs/PLAN.md
