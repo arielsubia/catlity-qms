@@ -140,7 +140,9 @@ export const AiAgentPage = () => {
         locale={{ emptyText: 'Ask a question about the study notes.' }}
         renderItem={(message) => (
           <List.Item>
-            <MessageBody message={message} />
+            <div className="ai-agent-message">
+              <MessageBody message={message} />
+            </div>
           </List.Item>
         )}
       />
