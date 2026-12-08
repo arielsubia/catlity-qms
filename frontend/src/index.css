@@ -211,6 +211,11 @@ body {
   margin-bottom: 16px;
 }
 
+.ai-agent-message {
+  width: 100%;
+  min-width: 0;
+}
+
 .ai-agent-role {
   display: block;
   margin-bottom: 4px;
