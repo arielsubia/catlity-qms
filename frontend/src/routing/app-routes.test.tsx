@@ -163,7 +163,7 @@ describe('AppRoutes', () => {
   it('renders the AI agent chat for a signed-in user', () => {
     renderRoutes('/ai-agent', signedInUser)
 
-    expect(screen.getByRole('heading', { level: 2, name: 'AI Agent' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: 'AI Agent ✨' })).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'Question' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument()
     expect(screen.queryByText('This section is not available yet.')).not.toBeInTheDocument()

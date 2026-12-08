@@ -28,7 +28,7 @@ describe('AiAgentPage', () => {
   it('shows the chat panel with an empty conversation', () => {
     renderPage()
 
-    expect(screen.getByRole('heading', { level: 2, name: 'AI Agent' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: 'AI Agent ✨' })).toBeInTheDocument()
     expect(screen.getByText('Ask a question about the study notes.')).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'Question' })).toHaveAttribute('maxlength', '1000')
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()

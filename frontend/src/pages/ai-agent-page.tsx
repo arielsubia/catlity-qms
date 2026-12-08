@@ -131,7 +131,7 @@ export const AiAgentPage = () => {
 
   return (
     <div className="ai-agent-page">
-      <Typography.Title level={2}>AI Agent</Typography.Title>
+      <Typography.Title level={2}>AI Agent ✨</Typography.Title>
       {error && <Alert type="error" showIcon className="auth-alert" title={error} />}
       <List
         className="ai-agent-messages"
