@@ -4,6 +4,7 @@ import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 
 import { listFindings } from '../api/findings-api'
 import { useAuth } from '../auth/use-auth'
+import { NormativeConversationProvider } from '../ai-agent/conversation-provider'
 import { OpenFindingsContext } from '../findings/open-findings-context'
 import { visibleNavItems } from './nav-items'
 import { NotificationBell } from './notification-bell'
@@ -148,7 +149,9 @@ export const AppLayout = () => {
               />
             </Sider>
             <Content className="app-content">
-              <Outlet />
+              <NormativeConversationProvider key={`${user.tenantId}:${user.email}`}>
+                <Outlet />
+              </NormativeConversationProvider>
             </Content>
           </Layout>
         </Layout>

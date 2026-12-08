@@ -1,30 +1,12 @@
 import { Alert, Button, Input, List, Popover, Typography } from 'antd'
 import { useEffect, useRef, useState } from 'react'
 
+import type { ChatMessage } from '../ai-agent/conversation-context'
+import { useNormativeConversation } from '../ai-agent/use-normative-conversation'
 import { ApiError } from '../api/http'
 import { queryNormative, type NormativeReference } from '../api/normative-api'
 
 const MAX_QUESTION_LENGTH = 1000
-
-interface UserMessage {
-  id: string
-  kind: 'user'
-  text: string
-}
-
-interface AssistantMessage {
-  id: string
-  kind: 'assistant'
-  text: string
-  references: NormativeReference[]
-}
-
-interface TypingMessage {
-  id: string
-  kind: 'typing'
-}
-
-type ChatMessage = UserMessage | AssistantMessage | TypingMessage
 
 const nextId = () => crypto.randomUUID()
 
@@ -78,18 +60,21 @@ const MessageBody = ({ message }: { message: ChatMessage }) => {
       <span className="ai-agent-role">Normative Advisor</span>
       <Typography.Paragraph className="ai-agent-answer">{message.text}</Typography.Paragraph>
       {message.references.length > 0 && (
-        <ul className="ai-agent-references">
-          {message.references.map((reference, index) => (
-            <ReferenceLink key={`${message.id}-${index}`} reference={reference} />
-          ))}
-        </ul>
+        <div className="ai-agent-notes">
+          <Typography.Text strong>Study notes</Typography.Text>
+          <ul className="ai-agent-references">
+            {message.references.map((reference, index) => (
+              <ReferenceLink key={`${message.id}-${index}`} reference={reference} />
+            ))}
+          </ul>
+        </div>
       )}
     </>
   )
 }
 
 export const AiAgentPage = () => {
-  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [messages, setMessages] = useNormativeConversation()
   const [draft, setDraft] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -120,9 +105,6 @@ export const AiAgentPage = () => {
 
     try {
       const result = await queryNormative(question)
-      if (!alive.current) {
-        return
-      }
       setMessages((current) =>
         current.map((item) =>
           item.id === typingId
@@ -136,11 +118,10 @@ export const AiAgentPage = () => {
         ),
       )
     } catch (err: unknown) {
-      if (!alive.current) {
-        return
-      }
       setMessages((current) => current.filter((item) => item.id !== typingId))
-      setError(err instanceof ApiError ? err.message : 'Could not ask the normative advisor.')
+      if (alive.current) {
+        setError(err instanceof ApiError ? err.message : 'Could not ask the normative advisor.')
+      }
     } finally {
       if (alive.current) {
         setPending(false)

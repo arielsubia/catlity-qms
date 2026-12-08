@@ -230,6 +230,10 @@ body {
   list-style: none;
 }
 
+.ai-agent-notes {
+  margin-top: 8px;
+}
+
 .ai-agent-composer {
   display: flex;
   flex-direction: column;
