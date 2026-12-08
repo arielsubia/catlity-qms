@@ -13,6 +13,12 @@ import { NotificationInboxContext } from './notification-inbox-context'
 
 const { Content, Header, Sider } = Layout
 
+interface ProfileState {
+  key: string
+  profile: CurrentProfile | null
+  loaded: boolean
+}
+
 export const AppLayout = () => {
   const { user, signOut } = useAuth()
   const { pathname } = useLocation()
@@ -21,8 +27,11 @@ export const AppLayout = () => {
   const [isCompact, setIsCompact] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const [openCount, setOpenCount] = useState<number | null>(null)
-  const [profile, setProfile] = useState<CurrentProfile | null>(null)
-  const [profileLoaded, setProfileLoaded] = useState(false)
+  const [profileState, setProfileState] = useState<ProfileState>({
+    key: '',
+    profile: null,
+    loaded: false,
+  })
   const [openCountKey, setOpenCountKey] = useState(0)
   const refreshOpenFindings = useCallback(() => {
     setOpenCountKey((key) => key + 1)
@@ -36,6 +45,9 @@ export const AppLayout = () => {
     () => ({ revision: inboxRevision, refresh: refreshInbox }),
     [inboxRevision, refreshInbox],
   )
+  const profileKey = user ? `${user.tenantId}:${user.email}` : ''
+  const profile = profileState.key === profileKey ? profileState.profile : null
+  const profileLoaded = profileState.key === profileKey && profileState.loaded
 
   useEffect(() => {
     if (!user) {
@@ -60,27 +72,22 @@ export const AppLayout = () => {
 
   useEffect(() => {
     if (!user) {
-      setProfile(null)
-      setProfileLoaded(false)
       return
     }
     let active = true
-    setProfile(null)
-    setProfileLoaded(false)
     void getCurrentProfile()
-      .then((result) => {
-        if (active) setProfile(result)
-      })
-      .catch(() => {
-        if (active) setProfile(null)
-      })
-      .finally(() => {
-        if (active) setProfileLoaded(true)
-      })
+      .then(
+        (result) => {
+          if (active) setProfileState({ key: profileKey, profile: result, loaded: true })
+        },
+        () => {
+          if (active) setProfileState({ key: profileKey, profile: null, loaded: true })
+        },
+      )
     return () => {
       active = false
     }
-  }, [user])
+  }, [user, profileKey])
 
   const handleSignOut = async () => {
     setSigningOut(true)
