@@ -226,6 +226,45 @@ body {
   margin-bottom: 0;
 }
 
+.ai-agent-answer > :first-child {
+  margin-top: 0;
+}
+
+.ai-agent-answer > :last-child {
+  margin-bottom: 0;
+}
+
+.ai-agent-answer p,
+.ai-agent-answer ul,
+.ai-agent-answer ol,
+.ai-agent-answer blockquote,
+.ai-agent-answer table {
+  margin-bottom: 12px;
+}
+
+.ai-agent-answer ul,
+.ai-agent-answer ol {
+  padding-inline-start: 24px;
+}
+
+.ai-agent-answer li + li {
+  margin-top: 4px;
+}
+
+.ai-agent-answer table {
+  border-collapse: collapse;
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.ai-agent-answer th,
+.ai-agent-answer td {
+  border: 1px solid #d9d9d9;
+  padding: 6px 10px;
+  text-align: left;
+}
+
 .ai-agent-references {
   display: flex;
   flex-wrap: wrap;

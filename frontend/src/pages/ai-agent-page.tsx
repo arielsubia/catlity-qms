@@ -1,4 +1,6 @@
 import { Alert, Button, Input, List, Popover, Typography } from 'antd'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import { useEffect, useRef, useState } from 'react'
 
 import type { ChatMessage } from '../ai-agent/conversation-context'
@@ -58,7 +60,9 @@ const MessageBody = ({ message }: { message: ChatMessage }) => {
   return (
     <>
       <span className="ai-agent-role">Normative Advisor</span>
-      <Typography.Paragraph className="ai-agent-answer">{message.text}</Typography.Paragraph>
+      <div className="ai-agent-answer">
+        <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.text}</ReactMarkdown>
+      </div>
       {message.references.length > 0 && (
         <div className="ai-agent-notes">
           <Typography.Text strong>Study notes</Typography.Text>

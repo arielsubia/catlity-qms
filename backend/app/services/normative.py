@@ -7,6 +7,7 @@ the gateway Lambda accepts every corpus, so the model must not be able to open i
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 import uuid
@@ -25,16 +26,63 @@ from app.models.tenant import Tenant
 MAX_QUERIES_PER_MINUTE = 10
 WINDOW_SECONDS = 60.0
 RETRIEVE_RESULTS = 4
-NOTES_DO_NOT_COVER = "The study notes do not cover this question."
+NOTES_DO_NOT_COVER_EN = "The study notes do not cover this question."
+NOTES_DO_NOT_COVER_ES = "Las notas de estudio no cubren esta pregunta."
+SPANISH_QUESTION_MARKERS = frozenset(
+    {
+        "que",
+        "como",
+        "cual",
+        "cuales",
+        "donde",
+        "cuando",
+        "porque",
+        "para",
+        "puede",
+        "puedo",
+        "necesito",
+        "quiero",
+        "auditoria",
+        "auditorias",
+        "normativa",
+        "requisito",
+        "requisitos",
+    }
+)
 ANSWER_PROMPT = (
     "You are Normative Advisor for Catlity QMS. "
     "Answer only from the study-note passages in the user message. "
+    "Follow the Response language specified in the user message exactly. "
+    "Write all natural-language parts of the answer in that language, even when passages use another language. "
+    "Format answers as clean Markdown. Use short paragraphs and headings where helpful. "
+    "For multi-part guidance, put each main point on its own numbered-list line and use bullets for supporting details. "
+    "Do not combine multiple list items into one paragraph or use a table unless the information is genuinely tabular. "
+    "Do not translate cited file names or source titles; keep them exactly as provided in the passages. "
     "Cite the file name of each note you use. "
     "The notes are original study summaries. "
     "They are not the official text of ISO 9001, IATF 16949, or GMP. "
     "If the notes do not cover the question, say so. "
     "Do not invent clause numbers or requirements."
 )
+
+
+def notes_do_not_cover_answer(question: str) -> str:
+    """Return the no-results response in Spanish or English based on the question."""
+    if question_response_language(question) == "Spanish":
+        return NOTES_DO_NOT_COVER_ES
+    return NOTES_DO_NOT_COVER_EN
+
+
+def question_response_language(question: str) -> str:
+    """Choose Spanish or English for a response using the submitted question."""
+    normalized = question.lower()
+    if any(character in normalized for character in "áéíóúüñ¿¡"):
+        return "Spanish"
+
+    words = set(re.findall(r"[a-z]+", normalized))
+    if words & SPANISH_QUESTION_MARKERS:
+        return "Spanish"
+    return "English"
 
 
 class TenantNotFound(Exception):
@@ -151,7 +199,11 @@ def references_from(passages: list[Passage]) -> list[NormativeReference]:
 
 
 def passages_message(question: str, passages: list[Passage]) -> str:
-    blocks = [f"Question:\n{question}", "Passages:"]
+    blocks = [
+        f"Question:\n{question}",
+        f"Response language: {question_response_language(question)}",
+        "Passages:",
+    ]
     for passage in passages:
         blocks.append(f"File: {passage.document}\n{passage.text}")
     return "\n\n".join(blocks)
@@ -200,7 +252,7 @@ def answer_question(
         passages.extend(backend.retrieve(knowledge_base_id, question))
 
     if not passages:
-        return NormativeAnswer(answer=NOTES_DO_NOT_COVER, references=[])
+        return NormativeAnswer(answer=notes_do_not_cover_answer(question), references=[])
 
     answer = backend.complete(user_id=user_id, question=question, passages=passages)
     return NormativeAnswer(answer=answer, references=references_from(passages))
