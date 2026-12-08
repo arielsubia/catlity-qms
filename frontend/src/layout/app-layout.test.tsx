@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 
 import { listFindings } from '../api/findings-api'
+import { getCurrentProfile } from '../api/profile-api'
 import { AuthContext, type AuthContextValue } from '../auth/auth-context'
 import type { SessionUser } from '../auth/auth-service'
 import { SectionPage } from '../pages/section-page'
@@ -12,6 +13,15 @@ import { NAV_ITEMS } from './nav-items'
 
 vi.mock('../api/findings-api', () => ({
   listFindings: vi.fn().mockResolvedValue({ items: [], total: 4, skip: 0, limit: 1 }),
+}))
+
+vi.mock('../api/profile-api', () => ({
+  getCurrentProfile: vi.fn().mockResolvedValue({
+    tenant_id: 'tenant-acme',
+    role: 'auditor',
+    full_name: 'Ana Acme',
+    organization_name: 'North Plant',
+  }),
 }))
 
 vi.mock('../api/notifications-api', () => ({
@@ -77,6 +87,12 @@ const renderLayout = async (
 describe('AppLayout', () => {
   beforeEach(() => {
     vi.mocked(listFindings).mockClear()
+    vi.mocked(getCurrentProfile).mockResolvedValue({
+      tenant_id: 'tenant-acme',
+      role: 'auditor',
+      full_name: 'Ana Acme',
+      organization_name: 'North Plant',
+    })
   })
 
   afterEach(() => {
@@ -105,9 +121,10 @@ describe('AppLayout', () => {
   it('shows the signed-in user in the header', async () => {
     await renderLayout()
 
-    expect(screen.getByText('ana@acme.com')).toBeInTheDocument()
+    expect(await screen.findByText('Ana Acme')).toBeInTheDocument()
     expect(screen.getByText('auditor')).toBeInTheDocument()
-    expect(screen.getByText('tenant-acme')).toBeInTheDocument()
+    expect(screen.getByText('North Plant')).toBeInTheDocument()
+    expect(screen.queryByText('tenant-acme')).not.toBeInTheDocument()
     expect(screen.getByText('Organization')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Notifications' })).toBeInTheDocument()
   })

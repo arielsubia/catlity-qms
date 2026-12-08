@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 
 import { listFindings } from '../api/findings-api'
+import { getCurrentProfile, type CurrentProfile } from '../api/profile-api'
 import { useAuth } from '../auth/use-auth'
 import { NormativeConversationProvider } from '../ai-agent/conversation-provider'
 import { OpenFindingsContext } from '../findings/open-findings-context'
@@ -20,6 +21,8 @@ export const AppLayout = () => {
   const [isCompact, setIsCompact] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const [openCount, setOpenCount] = useState<number | null>(null)
+  const [profile, setProfile] = useState<CurrentProfile | null>(null)
+  const [profileLoaded, setProfileLoaded] = useState(false)
   const [openCountKey, setOpenCountKey] = useState(0)
   const refreshOpenFindings = useCallback(() => {
     setOpenCountKey((key) => key + 1)
@@ -54,6 +57,30 @@ export const AppLayout = () => {
       active = false
     }
   }, [user, openCountKey])
+
+  useEffect(() => {
+    if (!user) {
+      setProfile(null)
+      setProfileLoaded(false)
+      return
+    }
+    let active = true
+    setProfile(null)
+    setProfileLoaded(false)
+    void getCurrentProfile()
+      .then((result) => {
+        if (active) setProfile(result)
+      })
+      .catch(() => {
+        if (active) setProfile(null)
+      })
+      .finally(() => {
+        if (active) setProfileLoaded(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [user])
 
   const handleSignOut = async () => {
     setSigningOut(true)
@@ -106,10 +133,12 @@ export const AppLayout = () => {
               </Button>
             )}
             <div className="app-header-user">
-              <Typography.Text>{user.email}</Typography.Text>
-              <Typography.Text>{user.role}</Typography.Text>
+              <Typography.Text strong>{profile?.full_name ?? user.email}</Typography.Text>
+              <Typography.Text type="secondary">{user.role}</Typography.Text>
               <Typography.Text>
-                <Typography.Text type="secondary">Organization</Typography.Text> {user.tenantId}
+                <Typography.Text type="secondary">Organization</Typography.Text>{' '}
+                {profile?.organization_name ??
+                  (profileLoaded ? 'Organization unavailable' : 'Loading...')}
               </Typography.Text>
             </div>
             <NotificationBell />

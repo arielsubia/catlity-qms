@@ -39,3 +39,5 @@ class CurrentUserResponse(BaseModel):
     tenant_id: str
     role: str
     groups: list[str]
+    full_name: str
+    organization_name: str

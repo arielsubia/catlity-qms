@@ -111,12 +111,31 @@ def register(
 @router.get("/me", response_model=CurrentUserResponse)
 def read_current_user(
     current_user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> CurrentUserResponse:
-    """Return the authenticated principal derived from the bearer token."""
+    """Return the authenticated principal and tenant-scoped display names."""
+    profile = (
+        db.query(User, Tenant.name)
+        .join(Tenant, Tenant.id == User.tenant_id)
+        .filter(
+            User.cognito_sub == current_user.sub,
+            User.tenant_id == current_user.tenant_id,
+            User.is_active.is_(True),
+        )
+        .first()
+    )
+    if profile is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User profile not found",
+        )
+    user, organization_name = profile
     return CurrentUserResponse(
         sub=current_user.sub,
         email=current_user.email,
         tenant_id=current_user.tenant_id,
         role=current_user.role,
         groups=list(current_user.groups),
+        full_name=user.full_name,
+        organization_name=organization_name,
     )

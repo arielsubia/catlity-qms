@@ -15,6 +15,7 @@ from app.core import security
 from app.core.config import settings
 from app.core.security import CurrentUser, get_current_tenant_id, require_role
 from app.models.tenant import Tenant
+from app.models.user import User
 
 # Test tokens are signed with an ephemeral RSA keypair generated per test run
 # (see the rsa_keypair fixture). No key material is stored in the repository.
@@ -228,6 +229,34 @@ def test_tenant_id_is_scoped_to_token(
 
 
 # --- Registration endpoint --------------------------------------------------
+
+
+def test_current_user_returns_tenant_scoped_display_names(
+    client: TestClient, db, rsa_keypair: dict[str, Any]
+) -> None:
+    tenant = Tenant(name="North Plant", industry="automotive")
+    db.add(tenant)
+    db.flush()
+    db.add(
+        User(
+            tenant_id=tenant.id,
+            cognito_sub="user-sub-123",
+            email="user@example.com",
+            full_name="Ada Lovelace",
+            role="auditor",
+        )
+    )
+    db.commit()
+
+    response = client.get(
+        "/api/v1/auth/me",
+        headers=_auth(make_token(rsa_keypair, tenant_id=tenant.id)),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["full_name"] == "Ada Lovelace"
+    assert response.json()["organization_name"] == "North Plant"
+    assert response.json()["role"] == "auditor"
 
 
 def _register_payload(tenant_id: str, **overrides: str) -> dict[str, str]:
