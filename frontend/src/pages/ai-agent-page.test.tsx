@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '../api/http'
+import { NormativeConversationProvider } from '../ai-agent/conversation-provider'
 import { queryNormative, type NormativeQueryResponse } from '../api/normative-api'
 import { AiAgentPage } from './ai-agent-page'
 
@@ -11,7 +12,11 @@ vi.mock('../api/normative-api', () => ({
 }))
 
 const renderPage = () => {
-  render(<AiAgentPage />)
+  render(
+    <NormativeConversationProvider>
+      <AiAgentPage />
+    </NormativeConversationProvider>,
+  )
   return userEvent.setup()
 }
 
