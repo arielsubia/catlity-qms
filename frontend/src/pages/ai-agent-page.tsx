@@ -1,7 +1,8 @@
 import { Alert, Button, Input, List, Popover, Typography } from 'antd'
 import { useEffect, useRef, useState } from 'react'
 
-import { useNormativeConversation, type ChatMessage } from '../ai-agent/conversation-context'
+import type { ChatMessage } from '../ai-agent/conversation-context'
+import { useNormativeConversation } from '../ai-agent/use-normative-conversation'
 import { ApiError } from '../api/http'
 import { queryNormative, type NormativeReference } from '../api/normative-api'
 
