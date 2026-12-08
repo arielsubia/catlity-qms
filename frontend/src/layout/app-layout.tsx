@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 
 import { listFindings } from '../api/findings-api'
+import { getCurrentProfile, type CurrentProfile } from '../api/profile-api'
 import { useAuth } from '../auth/use-auth'
 import { NormativeConversationProvider } from '../ai-agent/conversation-provider'
 import { OpenFindingsContext } from '../findings/open-findings-context'
@@ -12,6 +13,12 @@ import { NotificationInboxContext } from './notification-inbox-context'
 
 const { Content, Header, Sider } = Layout
 
+interface ProfileState {
+  key: string
+  profile: CurrentProfile | null
+  loaded: boolean
+}
+
 export const AppLayout = () => {
   const { user, signOut } = useAuth()
   const { pathname } = useLocation()
@@ -20,6 +27,11 @@ export const AppLayout = () => {
   const [isCompact, setIsCompact] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const [openCount, setOpenCount] = useState<number | null>(null)
+  const [profileState, setProfileState] = useState<ProfileState>({
+    key: '',
+    profile: null,
+    loaded: false,
+  })
   const [openCountKey, setOpenCountKey] = useState(0)
   const refreshOpenFindings = useCallback(() => {
     setOpenCountKey((key) => key + 1)
@@ -33,6 +45,9 @@ export const AppLayout = () => {
     () => ({ revision: inboxRevision, refresh: refreshInbox }),
     [inboxRevision, refreshInbox],
   )
+  const profileKey = user ? `${user.tenantId}:${user.email}` : ''
+  const profile = profileState.key === profileKey ? profileState.profile : null
+  const profileLoaded = profileState.key === profileKey && profileState.loaded
 
   useEffect(() => {
     if (!user) {
@@ -54,6 +69,25 @@ export const AppLayout = () => {
       active = false
     }
   }, [user, openCountKey])
+
+  useEffect(() => {
+    if (!user) {
+      return
+    }
+    let active = true
+    void getCurrentProfile()
+      .then(
+        (result) => {
+          if (active) setProfileState({ key: profileKey, profile: result, loaded: true })
+        },
+        () => {
+          if (active) setProfileState({ key: profileKey, profile: null, loaded: true })
+        },
+      )
+    return () => {
+      active = false
+    }
+  }, [user, profileKey])
 
   const handleSignOut = async () => {
     setSigningOut(true)
@@ -106,10 +140,12 @@ export const AppLayout = () => {
               </Button>
             )}
             <div className="app-header-user">
-              <Typography.Text>{user.email}</Typography.Text>
-              <Typography.Text>{user.role}</Typography.Text>
+              <Typography.Text strong>{profile?.full_name ?? user.email}</Typography.Text>
+              <Typography.Text type="secondary">{user.role}</Typography.Text>
               <Typography.Text>
-                <Typography.Text type="secondary">Organization</Typography.Text> {user.tenantId}
+                <Typography.Text type="secondary">Organization</Typography.Text>{' '}
+                {profile?.organization_name ??
+                  (profileLoaded ? 'Organization unavailable' : 'Loading...')}
               </Typography.Text>
             </div>
             <NotificationBell />
