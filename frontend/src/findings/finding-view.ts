@@ -62,7 +62,15 @@ export const typeColor = (findingType: string): string | undefined =>
 export const statusLabel = (status: string): string =>
   isFindingStatus(status) ? STATUS_LABEL[status] : status
 
-export const assigneeLabel = (assigneeId: string | null): string => assigneeId ?? 'Unassigned'
+export const assigneeLabel = (
+  assigneeId: string | null,
+  assigneeName?: string | null,
+): string => {
+  if (!assigneeId) {
+    return 'Unassigned'
+  }
+  return assigneeName?.trim() || 'Unknown user'
+}
 
 export const auditLabel = (auditId: string, audits: AuditTitle[] | null): string =>
   audits?.find((audit) => audit.id === auditId)?.title ?? auditId

@@ -138,15 +138,50 @@ def _get_tenant_finding(db: Session, finding_id: str, tenant_id: str) -> Finding
     return finding
 
 
-def _page_findings(query: SqlQuery, skip: int, limit: int) -> FindingListResponse:
-    """Return one page of an already tenant-scoped finding query."""
+def _assignee_names(
+    db: Session, tenant_id: str, assignee_ids: list[str | None]
+) -> dict[str, str]:
+    """Resolve names only for users belonging to the finding tenant."""
+    ids = {assignee_id for assignee_id in assignee_ids if assignee_id is not None}
+    if not ids:
+        return {}
+    return dict(
+        db.query(User.id, User.full_name)
+        .filter(User.tenant_id == tenant_id, User.id.in_(ids))
+        .all()
+    )
+
+
+def _finding_response(db: Session, finding: Finding) -> FindingResponse:
+    """Build a finding response with a tenant-scoped assignee display name."""
+    assignee_name = _assignee_names(
+        db, finding.tenant_id, [finding.assignee_id]
+    ).get(finding.assignee_id or "")
+    return FindingResponse.model_validate(finding).model_copy(
+        update={"assignee_name": assignee_name}
+    )
+
+
+def _page_findings(
+    query: SqlQuery, db: Session, tenant_id: str, skip: int, limit: int
+) -> FindingListResponse:
+    """Return one tenant-scoped page with assignee names resolved in one query."""
     total = query.count()
-    items = (
+    findings = (
         query.order_by(Finding.created_at.desc(), Finding.id.desc())
         .offset(skip)
         .limit(limit)
         .all()
     )
+    names = _assignee_names(
+        db, tenant_id, [finding.assignee_id for finding in findings]
+    )
+    items = [
+        FindingResponse.model_validate(finding).model_copy(
+            update={"assignee_name": names.get(finding.assignee_id or "")}
+        )
+        for finding in findings
+    ]
     return FindingListResponse(items=items, total=total, skip=skip, limit=limit)
 
 
@@ -160,7 +195,7 @@ def create_finding(
     finding_in: FindingCreate,
     current_user: CurrentUser = Depends(require_role(FINDING_EDITOR_ROLES)),
     db: Session = Depends(get_db),
-) -> Finding:
+) -> FindingResponse:
     """Create a finding on an audit that belongs to the caller's tenant.
 
     The new row always starts as ``open``. An optional ``assignee_id`` must
@@ -200,7 +235,7 @@ def create_finding(
             )
         except Exception:
             logger.exception("finding %s assignment email was not recorded", finding.id)
-    return finding
+    return _finding_response(db, finding)
 
 
 @router.get(
@@ -220,7 +255,7 @@ def list_audit_findings(
         Finding.tenant_id == current_user.tenant_id,
         Finding.audit_id == audit_id,
     )
-    return _page_findings(query, skip, limit)
+    return _page_findings(query, db, current_user.tenant_id, skip, limit)
 
 
 @router.get("/findings", response_model=FindingListResponse)
@@ -246,7 +281,7 @@ def list_findings(
         query = query.filter(Finding.audit_id == audit_id)
     if finding_status:
         query = query.filter(Finding.status == finding_status)
-    return _page_findings(query, skip, limit)
+    return _page_findings(query, db, current_user.tenant_id, skip, limit)
 
 
 @router.patch("/findings/{finding_id}", response_model=FindingResponse)
@@ -255,7 +290,7 @@ def update_finding(
     finding_in: FindingUpdate,
     current_user: CurrentUser = Depends(require_role(FINDING_EDITOR_ROLES)),
     db: Session = Depends(get_db),
-) -> Finding:
+) -> FindingResponse:
     """Update descriptive fields of a finding in the caller's tenant.
 
     Status, the assignee, and the parent audit are left unchanged.
@@ -266,7 +301,7 @@ def update_finding(
         setattr(finding, field, value)
     db.commit()
     db.refresh(finding)
-    return finding
+    return _finding_response(db, finding)
 
 
 @router.patch("/findings/{finding_id}/status", response_model=FindingResponse)
@@ -275,7 +310,7 @@ def update_finding_status(
     status_in: FindingStatusUpdate,
     current_user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> Finding:
+) -> FindingResponse:
     """Move a finding one allowed step and record the transition time.
 
     The assigned auditee, or a tenant admin, moves ``open`` to
@@ -302,4 +337,4 @@ def update_finding_status(
     finding.status_changed_at = _utcnow()
     db.commit()
     db.refresh(finding)
-    return finding
+    return _finding_response(db, finding)

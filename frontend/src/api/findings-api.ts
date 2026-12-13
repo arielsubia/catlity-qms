@@ -12,6 +12,7 @@ export interface Finding {
   status_changed_at: string | null
   clause_reference: string | null
   assignee_id: string | null
+  assignee_name?: string | null
   created_at: string
   updated_at: string
 }

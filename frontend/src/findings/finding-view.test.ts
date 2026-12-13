@@ -35,7 +35,8 @@ describe('finding view helpers', () => {
 
   it('keeps an unknown audit id and an empty assignee visible', () => {
     expect(assigneeLabel(null)).toBe('Unassigned')
-    expect(assigneeLabel('user-9')).toBe('user-9')
+    expect(assigneeLabel('user-9', 'Ana Acme')).toBe('Ana Acme')
+    expect(assigneeLabel('user-9')).toBe('Unknown user')
     expect(auditLabel('audit-1', [{ id: 'audit-1', title: 'Line audit' }])).toBe('Line audit')
     expect(auditLabel('audit-9', [])).toBe('audit-9')
   })

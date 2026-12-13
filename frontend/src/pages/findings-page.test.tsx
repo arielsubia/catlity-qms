@@ -157,13 +157,18 @@ describe('FindingsPage', () => {
     const user = userEvent.setup()
     mockFindings([
       finding({ id: 'gap-1', title: 'Unassigned gap', assignee_id: null }),
-      finding({ id: 'gap-2', title: 'Assigned gap', assignee_id: 'user-9' }),
+      finding({
+        id: 'gap-2',
+        title: 'Assigned gap',
+        assignee_id: 'user-9',
+        assignee_name: 'Ana Acme',
+      }),
     ])
     renderPage('auditor')
 
     expect(await screen.findByText('Unassigned gap')).toBeInTheDocument()
     expect(screen.getByText('Assigned gap')).toBeInTheDocument()
-    expect(screen.getByText('user-9')).toBeInTheDocument()
+    expect(screen.getByText('Ana Acme')).toBeInTheDocument()
     expect(listFindings).toHaveBeenCalledTimes(1)
 
     await user.click(screen.getByRole('combobox', { name: 'Responsible' }))
@@ -195,7 +200,9 @@ describe('FindingsPage', () => {
 
   it('explains when the responsible filter hides the loaded page', async () => {
     const user = userEvent.setup()
-    mockFindings([finding({ title: 'Assigned gap', assignee_id: 'user-9' })])
+    mockFindings([
+      finding({ title: 'Assigned gap', assignee_id: 'user-9', assignee_name: 'Ana Acme' }),
+    ])
     renderPage('qa_manager')
 
     expect(await screen.findByText('Assigned gap')).toBeInTheDocument()
