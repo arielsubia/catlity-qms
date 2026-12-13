@@ -77,6 +77,7 @@ class FindingResponse(BaseModel):
     status_changed_at: datetime | None
     clause_reference: str | None
     assignee_id: str | None
+    assignee_name: str | None = None
     created_at: datetime
     updated_at: datetime
 

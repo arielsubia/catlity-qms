@@ -258,8 +258,9 @@ export const FindingsPage = () => {
           },
           {
             title: 'Responsible',
-            dataIndex: 'assignee_id',
-            render: (assigneeId: string | null) => assigneeLabel(assigneeId),
+            dataIndex: 'assignee_name',
+            render: (assigneeName: string | null | undefined, record: Finding) =>
+              assigneeLabel(record.assignee_id, assigneeName),
           },
           {
             title: 'Actions',

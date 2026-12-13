@@ -82,7 +82,7 @@ export const FindingDetailDrawer = ({
       </Typography.Paragraph>
       <Typography.Paragraph>
         <Typography.Text type="secondary">Responsible </Typography.Text>
-        {assigneeLabel(finding.assignee_id)}
+        {assigneeLabel(finding.assignee_id, finding.assignee_name)}
       </Typography.Paragraph>
       <Typography.Paragraph>{finding.description ?? 'No description.'}</Typography.Paragraph>
       <FindingEvidencePanel key={finding.id} findingId={finding.id} />
