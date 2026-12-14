@@ -140,8 +140,12 @@ export const AppLayout = () => {
               </Button>
             )}
             <div className="app-header-user">
-              <Typography.Text strong>{profile?.full_name ?? user.email}</Typography.Text>
-              <Typography.Text type="secondary">{user.role}</Typography.Text>
+              <Typography.Text strong>
+                Name: {profile?.full_name ?? user.email}
+              </Typography.Text>
+              <Typography.Text type="secondary">
+                Role: <Typography.Text strong>{user.role}</Typography.Text>
+              </Typography.Text>
               <Typography.Text>
                 <Typography.Text type="secondary">Organization</Typography.Text>{' '}
                 {profile?.organization_name ??

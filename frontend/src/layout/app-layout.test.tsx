@@ -121,8 +121,9 @@ describe('AppLayout', () => {
   it('shows the signed-in user in the header', async () => {
     await renderLayout()
 
-    expect(await screen.findByText('Ana Acme')).toBeInTheDocument()
-    expect(screen.getByText('auditor')).toBeInTheDocument()
+    expect(await screen.findByText('Name: Ana Acme')).toBeInTheDocument()
+    expect(screen.getByText('Role:')).toBeInTheDocument()
+    expect(screen.getByText('auditor').closest('strong')).toBeInTheDocument()
     expect(screen.getByText('North Plant')).toBeInTheDocument()
     expect(screen.queryByText('tenant-acme')).not.toBeInTheDocument()
     expect(screen.getByText('Organization')).toBeInTheDocument()
