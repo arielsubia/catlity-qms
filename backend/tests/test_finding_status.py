@@ -294,7 +294,7 @@ def test_unassigned_roles_cannot_start_work(
     )
     actor = _token(rsa_keypair, tenant_id, role=role, sub=f"{role}-sub")
     response = _change_status(client, actor, finding_id, "in_progress")
-    assert response.status_code == 403
+    assert response.status_code == (404 if role == "auditee" else 403)
 
     listed = client.get("/api/v1/findings", headers=_auth(creator))
     row = next(item for item in listed.json()["items"] if item["id"] == finding_id)
@@ -310,7 +310,7 @@ def test_inactive_assignee_cannot_change_status(
     _assign_auditee(db, tenant_id, finding_id, active=False)
     auditee = _token(rsa_keypair, tenant_id, role="auditee", sub="auditee-sub")
     response = _change_status(client, auditee, finding_id, "in_progress")
-    assert response.status_code == 403
+    assert response.status_code == 404
 
 
 @pytest.mark.parametrize(

@@ -198,7 +198,7 @@ def test_unassigned_roles_cannot_create_action(
         json={"description": "Should fail"},
         headers=_auth(actor),
     )
-    assert response.status_code == 403
+    assert response.status_code == (404 if role == "auditee" else 403)
 
 
 def test_inactive_assignee_cannot_create_action(
@@ -212,7 +212,7 @@ def test_inactive_assignee_cannot_create_action(
         json={"description": "Should fail"},
         headers=_auth(auditee),
     )
-    assert response.status_code == 403
+    assert response.status_code == 404
 
 
 def test_create_action_rejects_invalid_payload(
