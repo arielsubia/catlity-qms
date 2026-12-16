@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { listAudits, type Audit } from '../api/audits-api'
+import { listAuditees } from '../api/auditees-api'
 import { listFindingEvidence } from '../api/evidence-api'
 import {
   createFinding,
@@ -19,6 +20,10 @@ import { FindingsPage } from './findings-page'
 
 vi.mock('../api/audits-api', () => ({
   listAudits: vi.fn(),
+}))
+
+vi.mock('../api/auditees-api', () => ({
+  listAuditees: vi.fn(),
 }))
 
 vi.mock('../api/evidence-api', async () => {
@@ -115,6 +120,7 @@ describe('FindingsPage', () => {
       skip: 0,
       limit: 100,
     })
+    vi.mocked(listAuditees).mockResolvedValue([{ id: 'user-9', full_name: 'Ana Acme' }])
     mockFindings([finding()])
   })
 
@@ -148,12 +154,12 @@ describe('FindingsPage', () => {
     expect(listAudits).toHaveBeenCalledWith({ skip: 0, limit: 100 })
     expect(
       screen.getByText(
-        'The responsible filter applies to the findings already loaded on this page. Findings are created without an assignee.',
+        'Filters apply to all findings for this organization before pagination.',
       ),
     ).toBeInTheDocument()
   })
 
-  it('filters by type and status through the API and by responsible on the loaded page', async () => {
+  it('filters by type, status, and responsible through the API', async () => {
     const user = userEvent.setup()
     mockFindings([
       finding({ id: 'gap-1', title: 'Unassigned gap', assignee_id: null }),
@@ -174,9 +180,11 @@ describe('FindingsPage', () => {
     await user.click(screen.getByRole('combobox', { name: 'Responsible' }))
     await user.click(await screen.findByRole('option', { name: 'Unassigned' }))
 
-    expect(screen.queryByText('Assigned gap')).not.toBeInTheDocument()
-    expect(screen.getByText('Unassigned gap')).toBeInTheDocument()
-    expect(listFindings).toHaveBeenCalledTimes(1)
+    expect(listFindings).toHaveBeenLastCalledWith({
+      skip: 0,
+      limit: 10,
+      responsibleId: 'unassigned',
+    })
 
     await user.click(screen.getByRole('combobox', { name: 'Type' }))
     await user.click(await screen.findByRole('option', { name: 'Major' }))
@@ -185,6 +193,7 @@ describe('FindingsPage', () => {
       skip: 0,
       limit: 10,
       findingType: 'major_nc',
+      responsibleId: 'unassigned',
     })
 
     await user.click(screen.getByRole('combobox', { name: 'Status' }))
@@ -195,23 +204,38 @@ describe('FindingsPage', () => {
       limit: 10,
       findingType: 'major_nc',
       status: 'open',
+      responsibleId: 'unassigned',
     })
   })
 
-  it('explains when the responsible filter hides the loaded page', async () => {
+  it('shows an empty result when the responsible filter matches no findings', async () => {
     const user = userEvent.setup()
-    mockFindings([
-      finding({ title: 'Assigned gap', assignee_id: 'user-9', assignee_name: 'Ana Acme' }),
-    ])
+    vi.mocked(listFindings)
+      .mockResolvedValueOnce({
+        items: [
+          finding({
+            title: 'Assigned gap',
+            assignee_id: 'user-9',
+            assignee_name: 'Ana Acme',
+          }),
+        ],
+        total: 1,
+        skip: 0,
+        limit: 10,
+      })
+      .mockResolvedValue({ items: [], total: 0, skip: 0, limit: 10 })
     renderPage('qa_manager')
 
     expect(await screen.findByText('Assigned gap')).toBeInTheDocument()
     await user.click(screen.getByRole('combobox', { name: 'Responsible' }))
     await user.click(await screen.findByRole('option', { name: 'Unassigned' }))
 
-    expect(
-      screen.getByText('No findings on this page match the responsible filter.'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('No findings yet.')).toBeInTheDocument()
+    expect(listFindings).toHaveBeenLastCalledWith({
+      skip: 0,
+      limit: 10,
+      responsibleId: 'unassigned',
+    })
   })
 
   it('opens a detail timeline with the last status change only', async () => {

@@ -29,6 +29,7 @@ export interface FindingListQuery {
   limit: number
   findingType?: string
   status?: string
+  responsibleId?: string
 }
 
 export interface FindingDraft {
@@ -57,6 +58,9 @@ export const listFindings = (query: FindingListQuery): Promise<FindingListRespon
   }
   if (query.status) {
     params.set('status', query.status)
+  }
+  if (query.responsibleId) {
+    params.set('responsible_id', query.responsibleId)
   }
   return apiRequest<FindingListResponse>(`/api/v1/findings?${params.toString()}`)
 }

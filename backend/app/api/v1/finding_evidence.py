@@ -69,7 +69,7 @@ def link_finding_evidence(
     Any authenticated role of the tenant may link. The file metadata stays
     in DynamoDB. A second link of the same pair returns 409.
     """
-    _get_tenant_finding(db, finding_id, current_user.tenant_id)
+    _get_tenant_finding(db, finding_id, current_user.tenant_id, current_user)
     item = _uploaded_item(current_user.tenant_id, body.evidence_id)
     link = FindingEvidence(
         tenant_id=current_user.tenant_id,
@@ -100,7 +100,7 @@ def list_finding_evidence(
     db: Session = Depends(get_db),
 ) -> FindingEvidenceListResponse:
     """List evidence linked to one finding, with metadata read from DynamoDB."""
-    _get_tenant_finding(db, finding_id, current_user.tenant_id)
+    _get_tenant_finding(db, finding_id, current_user.tenant_id, current_user)
     links = (
         db.query(FindingEvidence)
         .filter(

@@ -20,6 +20,11 @@ from app.schemas.finding import (
     FindingUpdate,
 )
 from app.services.notifications import get_notification_service
+from app.services.tenant_visibility import (
+    active_auditee_id,
+    has_assigned_finding,
+    scope_findings_to_caller,
+)
 
 router = APIRouter(tags=["findings"])
 logger = logging.getLogger(__name__)
@@ -84,7 +89,12 @@ def _allowed_status_targets(
     return allowed
 
 
-def _get_tenant_audit(db: Session, audit_id: str, tenant_id: str) -> Audit:
+def _get_tenant_audit(
+    db: Session,
+    audit_id: str,
+    tenant_id: str,
+    current_user: CurrentUser | None = None,
+) -> Audit:
     """Return the audit when it belongs to the caller, otherwise 404.
 
     A missing row and a row owned by another tenant share the same response
@@ -100,6 +110,15 @@ def _get_tenant_audit(db: Session, audit_id: str, tenant_id: str) -> Audit:
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Audit not found",
         )
+    if current_user and current_user.role == "auditee":
+        auditee_id = active_auditee_id(db, current_user)
+        if auditee_id is None or not has_assigned_finding(
+            db, tenant_id, audit_id, auditee_id
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Audit not found",
+            )
     return audit
 
 
@@ -123,13 +142,22 @@ def _get_tenant_auditee(db: Session, tenant_id: str, user_id: str) -> User:
     return assignee
 
 
-def _get_tenant_finding(db: Session, finding_id: str, tenant_id: str) -> Finding:
+def _get_tenant_finding(
+    db: Session,
+    finding_id: str,
+    tenant_id: str,
+    current_user: CurrentUser | None = None,
+) -> Finding:
     """Return the finding when it belongs to the caller, otherwise 404."""
-    finding = (
-        db.query(Finding)
-        .filter(Finding.id == finding_id, Finding.tenant_id == tenant_id)
-        .first()
+    query = db.query(Finding).filter(
+        Finding.id == finding_id, Finding.tenant_id == tenant_id
     )
+    if current_user and current_user.role == "auditee":
+        auditee_id = active_auditee_id(db, current_user)
+        query = query.filter(
+            Finding.assignee_id == auditee_id if auditee_id else False
+        )
+    finding = query.first()
     if finding is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -203,7 +231,9 @@ def create_finding(
     finding-assigned email after the row is stored. A mail failure stays in
     the notification history and still returns the finding.
     """
-    audit = _get_tenant_audit(db, audit_id, current_user.tenant_id)
+    audit = _get_tenant_audit(
+        db, audit_id, current_user.tenant_id, current_user
+    )
     assignee = None
     if finding_in.assignee_id:
         assignee = _get_tenant_auditee(
@@ -250,11 +280,12 @@ def list_audit_findings(
     db: Session = Depends(get_db),
 ) -> FindingListResponse:
     """List findings recorded on one audit of the caller's tenant."""
-    _get_tenant_audit(db, audit_id, current_user.tenant_id)
+    _get_tenant_audit(db, audit_id, current_user.tenant_id, current_user)
     query = db.query(Finding).filter(
         Finding.tenant_id == current_user.tenant_id,
         Finding.audit_id == audit_id,
     )
+    query = scope_findings_to_caller(query, db, current_user)
     return _page_findings(query, db, current_user.tenant_id, skip, limit)
 
 
@@ -265,22 +296,28 @@ def list_findings(
     finding_type: Annotated[FindingType | None, Query()] = None,
     audit_id: Annotated[str | None, Query(max_length=36)] = None,
     finding_status: Annotated[str | None, Query(alias="status", max_length=50)] = None,
+    responsible_id: Annotated[str | None, Query(max_length=36)] = None,
     current_user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> FindingListResponse:
     """List findings for the tenant claim ``custom:tenant_id``.
 
     ``skip`` and ``limit`` page the result. ``finding_type``, ``audit_id``,
-    and ``status`` are optional read filters. ``status`` does not change
-    the stored value.
+    ``status``, and ``responsible_id`` are optional read filters. Auditees
+    are always restricted to findings assigned to their profile.
     """
     query = db.query(Finding).filter(Finding.tenant_id == current_user.tenant_id)
+    query = scope_findings_to_caller(query, db, current_user)
     if finding_type:
         query = query.filter(Finding.finding_type == finding_type)
     if audit_id:
         query = query.filter(Finding.audit_id == audit_id)
     if finding_status:
         query = query.filter(Finding.status == finding_status)
+    if current_user.role != "auditee" and responsible_id == "unassigned":
+        query = query.filter(Finding.assignee_id.is_(None))
+    elif current_user.role != "auditee" and responsible_id:
+        query = query.filter(Finding.assignee_id == responsible_id)
     return _page_findings(query, db, current_user.tenant_id, skip, limit)
 
 
@@ -295,7 +332,9 @@ def update_finding(
 
     Status, the assignee, and the parent audit are left unchanged.
     """
-    finding = _get_tenant_finding(db, finding_id, current_user.tenant_id)
+    finding = _get_tenant_finding(
+        db, finding_id, current_user.tenant_id, current_user
+    )
     update_data = finding_in.model_dump(exclude_unset=True)
     for field, value in update_data.items():
         setattr(finding, field, value)
@@ -319,7 +358,9 @@ def update_finding_status(
     ``resolved`` back to ``in_progress``, or moves ``verified`` to
     ``closed``. Any other change returns 422.
     """
-    finding = _get_tenant_finding(db, finding_id, current_user.tenant_id)
+    finding = _get_tenant_finding(
+        db, finding_id, current_user.tenant_id, current_user
+    )
     allowed = _allowed_status_targets(db, current_user, finding)
     if status_in.status not in allowed:
         if allowed or _holds_role(current_user, ADMIN_ROLES):

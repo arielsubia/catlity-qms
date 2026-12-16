@@ -54,17 +54,22 @@ describe('findings api', () => {
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer id-token')
   })
 
-  it('lists findings with the type query', async () => {
+  it('lists findings with type and responsible filters', async () => {
     fetchMock.mockResolvedValue({
       ok: true,
       status: 200,
       json: async () => ({ items: [], total: 0, skip: 10, limit: 10 }),
     })
 
-    await listFindings({ skip: 10, limit: 10, findingType: 'minor_nc' })
+    await listFindings({
+      skip: 10,
+      limit: 10,
+      findingType: 'minor_nc',
+      responsibleId: 'user-9',
+    })
 
     expect(fetchMock).toHaveBeenCalledWith(
-      'http://api.test/api/v1/findings?skip=10&limit=10&finding_type=minor_nc',
+      'http://api.test/api/v1/findings?skip=10&limit=10&finding_type=minor_nc&responsible_id=user-9',
       expect.any(Object),
     )
   })

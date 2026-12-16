@@ -11,7 +11,7 @@ export const FINDING_STATUSES = ['open', 'in_progress', 'resolved', 'verified', 
 
 export type FindingType = (typeof FINDING_TYPES)[number]
 export type FindingStatus = (typeof FINDING_STATUSES)[number]
-export type ResponsibleFilter = 'all' | 'unassigned'
+export type ResponsibleFilter = 'all' | 'unassigned' | (string & {})
 
 const TYPE_LABEL: Record<FindingType, string> = {
   major_nc: 'Major',
@@ -75,15 +75,18 @@ export const assigneeLabel = (
 export const auditLabel = (auditId: string, audits: AuditTitle[] | null): string =>
   audits?.find((audit) => audit.id === auditId)?.title ?? auditId
 
-// GET /findings has no assignee query. This narrows the page already returned.
+// Keep this helper for consumers that need to narrow an in-memory findings set.
 export const filterByResponsible = (
   findings: Finding[],
   responsible: ResponsibleFilter,
 ): Finding[] => {
-  if (responsible !== 'unassigned') {
+  if (responsible === 'all') {
     return findings
   }
-  return findings.filter((finding) => finding.assignee_id === null)
+  if (responsible === 'unassigned') {
+    return findings.filter((finding) => finding.assignee_id === null)
+  }
+  return findings.filter((finding) => finding.assignee_id === responsible)
 }
 
 // The assigned auditee may advance a finding in the API. The session has no

@@ -5,13 +5,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.security import (
-    CurrentUser,
-    get_current_tenant_id,
-    get_current_user,
-    require_role,
-)
+from app.core.security import CurrentUser, get_current_user, require_role
 from app.models.audit import Audit
+from app.models.finding import Finding
 from app.models.user import User
 from app.schemas.audit import (
     AuditAssignment,
@@ -21,6 +17,7 @@ from app.schemas.audit import (
     AuditStatusUpdate,
     AuditUpdate,
 )
+from app.services.tenant_visibility import active_auditee_id, has_assigned_finding
 
 router = APIRouter(prefix="/audits", tags=["audits"])
 
@@ -115,6 +112,19 @@ def list_audits(
     optional read filters. ``mine`` keeps only audits assigned to the caller.
     """
     query = db.query(Audit).filter(Audit.tenant_id == current_user.tenant_id)
+    if current_user.role == "auditee":
+        auditee_id = active_auditee_id(db, current_user)
+        if auditee_id is None:
+            return AuditListResponse(items=[], total=0, skip=skip, limit=limit)
+        assigned_audits = (
+            db.query(Finding.audit_id)
+            .filter(
+                Finding.tenant_id == current_user.tenant_id,
+                Finding.assignee_id == auditee_id,
+            )
+            .distinct()
+        )
+        query = query.filter(Audit.id.in_(assigned_audits))
     if mine:
         executor = _local_auditor(db, current_user)
         if executor is None:
@@ -138,18 +148,28 @@ def list_audits(
 @router.get("/{audit_id}", response_model=AuditResponse)
 def get_audit(
     audit_id: str,
-    current_tenant_id: str = Depends(get_current_tenant_id),
+    current_user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Audit:
-    """Return one audit when it belongs to the authenticated tenant."""
-    return _get_tenant_audit(db, audit_id, current_tenant_id)
+    """Return an audit in the tenant, scoped to findings for an auditee."""
+    audit = _get_tenant_audit(db, audit_id, current_user.tenant_id)
+    if current_user.role == "auditee":
+        auditee_id = active_auditee_id(db, current_user)
+        if auditee_id is None or not has_assigned_finding(
+            db, current_user.tenant_id, audit_id, auditee_id
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Audit not found",
+            )
+    return audit
 
 
 @router.patch("/{audit_id}", response_model=AuditResponse)
 def update_audit(
     audit_id: str,
     audit_in: AuditUpdate,
-    current_user: CurrentUser = Depends(get_current_user),
+    current_user: CurrentUser = Depends(require_role(AUDIT_CREATOR_ROLES)),
     db: Session = Depends(get_db),
 ) -> Audit:
     """Update descriptive fields of an audit in the caller's tenant.
@@ -157,11 +177,6 @@ def update_audit(
     A QA manager can read audits and cannot edit them. Status transitions
     and auditor assignment are not applied here.
     """
-    if current_user.role == "qa_manager":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="A QA manager can only view audits",
-        )
     audit = _get_tenant_audit(db, audit_id, current_user.tenant_id)
     update_data = audit_in.model_dump(exclude_unset=True)
     for field, value in update_data.items():

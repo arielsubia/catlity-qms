@@ -94,7 +94,7 @@ def create_corrective_action(
     ``corrective``. An optional ``responsible_id`` must be an active user of
     the same tenant. The overdue reminder uses that user.
     """
-    finding = _get_tenant_finding(db, finding_id, current_user.tenant_id)
+    finding = _get_tenant_finding(db, finding_id, current_user.tenant_id, current_user)
     _require_action_editor(db, current_user, finding)
     responsible = None
     if action_in.responsible_id:
@@ -130,7 +130,7 @@ def list_corrective_actions(
     db: Session = Depends(get_db),
 ) -> CorrectiveActionListResponse:
     """List corrective actions recorded on one finding of the caller's tenant."""
-    _get_tenant_finding(db, finding_id, current_user.tenant_id)
+    _get_tenant_finding(db, finding_id, current_user.tenant_id, current_user)
     query = db.query(CorrectiveAction).filter(
         CorrectiveAction.tenant_id == current_user.tenant_id,
         CorrectiveAction.finding_id == finding_id,
@@ -157,7 +157,9 @@ def get_corrective_action(
     db: Session = Depends(get_db),
 ) -> CorrectiveAction:
     """Return one corrective action when it belongs to the caller's tenant."""
-    return _get_tenant_action(db, action_id, current_user.tenant_id)
+    action = _get_tenant_action(db, action_id, current_user.tenant_id)
+    _get_tenant_finding(db, action.finding_id, current_user.tenant_id, current_user)
+    return action
 
 
 @router.patch(
@@ -176,7 +178,9 @@ def update_corrective_action(
     unchanged.
     """
     action = _get_tenant_action(db, action_id, current_user.tenant_id)
-    finding = _get_tenant_finding(db, action.finding_id, current_user.tenant_id)
+    finding = _get_tenant_finding(
+        db, action.finding_id, current_user.tenant_id, current_user
+    )
     _require_action_editor(db, current_user, finding)
     update_data = action_in.model_dump(exclude_unset=True)
     for field, value in update_data.items():
@@ -197,7 +201,9 @@ def delete_corrective_action(
 ) -> None:
     """Delete one corrective action that belongs to the caller's tenant."""
     action = _get_tenant_action(db, action_id, current_user.tenant_id)
-    finding = _get_tenant_finding(db, action.finding_id, current_user.tenant_id)
+    finding = _get_tenant_finding(
+        db, action.finding_id, current_user.tenant_id, current_user
+    )
     _require_action_editor(db, current_user, finding)
     db.delete(action)
     db.commit()
