@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 
-from app.api.v1.auditors import router as auditors_router
 from app.api.v1.auditees import router as auditees_router
+from app.api.v1.auditors import router as auditors_router
 from app.api.v1.audits import router as audits_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.corrective_actions import router as corrective_actions_router
