@@ -76,7 +76,6 @@ export const FindingsPage = () => {
 
   useEffect(() => {
     if (!user || user.role === 'auditee') {
-      setAuditees([])
       return
     }
     let active = true
