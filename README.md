@@ -248,6 +248,9 @@ issuer, and audience) and derives the caller's identity from Cognito claims.
 
 - **Tenant isolation**: the `custom:tenant_id` claim is required on every token
   and scopes all data access.
+- **Auditee visibility**: an auditee sees only findings assigned to their local
+  profile and audits that contain at least one of those findings. The other
+  tenant roles keep their existing tenant-wide read access.
 - **Roles**: `admin`, `qa_manager`, `lead_auditor`, `auditor`, `auditee` — carried in the
   `custom:role` attribute and mirrored as Cognito groups.
 - **Role enforcement**: routes declare `Depends(require_role([...]))`; access is
@@ -260,32 +263,33 @@ Relevant endpoints:
 | `POST` | `/api/v1/auth/register` | Provision a user in Cognito and persist the local profile |
 | `GET`  | `/api/v1/auth/me` | Return the authenticated principal (tenant, role, groups) |
 | `POST` | `/api/v1/audits/` | Create an audit for the token tenant. Roles: `auditor`, `admin`, `lead_auditor`. Status is always `planned`. A `qa_manager` cannot create |
-| `GET`  | `/api/v1/audits/` | List that tenant's audits. Query: `skip`, `limit`, optional `status`, `audit_type`, and `mine` |
-| `GET`  | `/api/v1/audits/{audit_id}` | Return one audit when it belongs to the token tenant |
-| `PATCH` | `/api/v1/audits/{audit_id}` | Update title, description, audit type, or planned date. A `qa_manager` can only view |
+| `GET`  | `/api/v1/audits/` | List that tenant's audits. Auditees see audits containing at least one assigned finding. Query: `skip`, `limit`, optional `status`, `audit_type`, and `mine` |
+| `GET`  | `/api/v1/audits/{audit_id}` | Return one audit in the token tenant; an auditee must have an assigned finding on it |
+| `PATCH` | `/api/v1/audits/{audit_id}` | Update title, description, audit type, or planned date. Roles: `auditor`, `admin`, `lead_auditor` |
 | `PATCH` | `/api/v1/audits/{audit_id}/auditor` | Assign `auditor_id`. Role: `lead_auditor`. The user must be an active `auditor` of the same tenant |
 | `PATCH` | `/api/v1/audits/{audit_id}/status` | Move one step forward: `planned` → `in_progress` → `completed` → `closed`. The assigned auditor, or a tenant `admin`, may move it. Invalid transitions return 422 and each change stores `status_changed_at` |
 | `GET`  | `/api/v1/auditors/` | List active auditors of the token tenant. Roles: `lead_auditor`, `admin` |
-| `POST` | `/api/v1/audits/{audit_id}/findings` | Create a finding on an audit of the token tenant. Roles: `auditor`, `admin`, `lead_auditor`. Status is always `open` and `assignee_id` stays empty. Types: `major_nc`, `minor_nc`, `observation`, `improvement_opportunity` |
-| `GET`  | `/api/v1/audits/{audit_id}/findings` | List findings of that audit. Query: `skip`, `limit` |
-| `GET`  | `/api/v1/findings` | List the tenant's findings. Query: `skip`, `limit`, optional `finding_type`, `audit_id`, and `status` |
+| `GET`  | `/api/v1/auditees/` | List auditees in the token tenant for the Responsible filter. Roles: `admin`, `qa_manager`, `auditor`, `lead_auditor` |
+| `POST` | `/api/v1/audits/{audit_id}/findings` | Create a finding on an audit of the token tenant. Roles: `auditor`, `admin`, `lead_auditor`. Status is always `open`; an optional `assignee_id` must identify an active auditee of the same tenant. Types: `major_nc`, `minor_nc`, `observation`, `improvement_opportunity` |
+| `GET`  | `/api/v1/audits/{audit_id}/findings` | List findings of that audit. Auditees see only their assigned findings. Query: `skip`, `limit` |
+| `GET`  | `/api/v1/findings` | List the tenant's findings; auditees see only their assigned findings. Query: `skip`, `limit`, optional `finding_type`, `audit_id`, `status`, and `responsible_id` (`unassigned` or a same-tenant auditee id) |
 | `PATCH` | `/api/v1/findings/{finding_id}` | Update title, description, type, severity, or clause reference. Status, assignee, and the parent audit stay unchanged. A `qa_manager` or `auditee` cannot edit |
 | `PATCH` | `/api/v1/findings/{finding_id}/status` | Move one allowed step. The assigned auditee, or an admin, moves `open` → `in_progress` → `resolved`. An `auditor`, `lead_auditor`, or admin verifies (`resolved` → `verified`), rejects (`resolved` → `in_progress`), or closes (`verified` → `closed`). Invalid transitions return 422 and each change stores `status_changed_at` |
 | `POST` | `/api/v1/findings/{finding_id}/corrective-actions` | Create an action on a finding of the token tenant. The assigned auditee, or an admin, may create it. Status stays `pending` and `responsible_id` stays empty |
-| `GET`  | `/api/v1/findings/{finding_id}/corrective-actions` | List that finding's actions. Query: `skip`, `limit`. Any authenticated role of the tenant can read |
-| `GET`  | `/api/v1/corrective-actions/{action_id}` | Return one action when it belongs to the token tenant |
+| `GET`  | `/api/v1/findings/{finding_id}/corrective-actions` | List that finding's actions. Query: `skip`, `limit`. An auditee must be assigned to the finding |
+| `GET`  | `/api/v1/corrective-actions/{action_id}` | Return one action in the token tenant; an auditee must be assigned to its finding |
 | `PATCH` | `/api/v1/corrective-actions/{action_id}` | Update description, due date, completion date, or effectiveness. Status, action type, responsible, and the parent finding stay unchanged |
 | `DELETE` | `/api/v1/corrective-actions/{action_id}` | Delete one action. The assigned auditee, or an admin, may delete it |
 | `POST` | `/api/v1/evidence/upload-url` | Sign a PUT to the evidence bucket. Any authenticated role of the tenant. PDF, PNG, JPG, and DOCX only, up to 25 MB. The URL expires in 15 minutes |
 | `POST` | `/api/v1/evidence/{evidence_id}/confirm` | After the PUT, check the object and mark its DynamoDB metadata `uploaded` |
 | `GET`  | `/api/v1/evidence/{evidence_id}/download-url` | Sign a GET for an uploaded object of the token tenant. The URL expires in 15 minutes. A pending upload returns 422. Another tenant receives 404 |
-| `POST` | `/api/v1/findings/{finding_id}/evidence` | Link an uploaded evidence file to a finding of the token tenant. Any authenticated role. The same file can be linked to several findings. Linking the same pair again returns 409. A pending upload returns 422 |
-| `GET`  | `/api/v1/findings/{finding_id}/evidence` | List evidence linked to that finding. File name, type, size, and S3 key come from DynamoDB. Any authenticated role of the tenant can read |
+| `POST` | `/api/v1/findings/{finding_id}/evidence` | Link an uploaded evidence file to a finding of the token tenant. An auditee must be assigned to the finding. The same file can be linked to several findings. Linking the same pair again returns 409. A pending upload returns 422 |
+| `GET`  | `/api/v1/findings/{finding_id}/evidence` | List evidence linked to that finding. File name, type, size, and S3 key come from DynamoDB. An auditee must be assigned to the finding |
 | `POST` | `/api/v1/ai/normative/query` | Ask the normative advisor. Body: `{ "question": "..." }`. Any authenticated role. The answer cites the study-note file name. An automotive tenant reads common and automotive notes; a pharmaceutical tenant reads common and pharmaceutical notes. Ten queries per minute per user |
 
 Audit rows stay in PostgreSQL. In local development that database is the Docker Compose Postgres service, not Amazon RDS. These routes do not call AWS on each request and do not add IAM permissions. They read `custom:tenant_id` and `custom:role` from the Cognito JWT the API already validates. There is no delete route and no `lead_auditor_id` column. The executing auditor is `auditor_id`, which already existed. The `lead_auditor` role is a new group in the existing Cognito module. Applying that group updates User Pool `us-east-1_oa6gNvB4B` only, with `terraform apply -target=module.cognito`. A Cognito group has no monthly charge. VPC, NAT Gateway, and RDS remain unapplied, so this change stays at **$0/month**. Check the API with `pytest tests/test_audits.py tests/test_audit_status.py tests/test_audit_assignment.py -v` from `backend/`. A passing run does not require `terraform apply`.
 
-Finding rows use the `findings` table that already exists in that same schema. Create, list, and descriptive update add no AWS resource and no IAM permission, and they do not change User Pool `us-east-1_oa6gNvB4B`. These routes do not assign `assignee_id`. Check them with `pytest tests/test_findings.py -v` from `backend/`.
+Finding rows use the `findings` table that already exists in that same schema. The API resolves the auditee profile from the validated Cognito `sub` and tenant, then applies the visibility rule in PostgreSQL before counting or paging. The `Responsible` filter uses `responsible_id` on the same query, so it covers the full result set. This adds no AWS resource, IAM permission, or Cognito change; the incremental AWS cost is **$0/month**. Validate with the existing findings and audit API checks and confirm an auditee sees only assigned findings and audits containing them, while other tenant roles retain full tenant visibility.
 
 Status changes are a separate route. Migration `003` adds nullable `status_changed_at` on `findings`, the same kind of column audits already store. That migration is not applied to Amazon RDS. The route still reads `custom:tenant_id` and `custom:role` from the Cognito JWT the API already validates. VPC, NAT Gateway, and RDS stay unapplied, so findings stay at **$0/month**. The dev User Pool remains `us-east-1_oa6gNvB4B`. Check the lifecycle with `pytest tests/test_finding_status.py -v` from `backend/`. That run uses in-memory SQLite and does not need Docker or `terraform apply`. See `docs/diagrams/finding-lifecycle.png`.
 

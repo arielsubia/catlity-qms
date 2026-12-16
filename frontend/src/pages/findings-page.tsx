@@ -3,6 +3,7 @@ import { useContext, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
 import { listAudits, type Audit } from '../api/audits-api'
+import { listAuditees, type AvailableAuditee } from '../api/auditees-api'
 import { listFindings, type Finding } from '../api/findings-api'
 import { ApiError } from '../api/http'
 import { useAuth } from '../auth/use-auth'
@@ -12,7 +13,6 @@ import {
   FINDING_TYPES,
   assigneeLabel,
   auditLabel,
-  filterByResponsible,
   statusLabel,
   typeColor,
   typeLabel,
@@ -40,6 +40,7 @@ export const FindingsPage = () => {
   const [auditsError, setAuditsError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
   const [audits, setAudits] = useState<Audit[]>([])
+  const [auditees, setAuditees] = useState<AvailableAuditee[]>([])
   const [auditsTruncated, setAuditsTruncated] = useState(false)
   const [form, setForm] = useState<FormState>(null)
   const [manualViewingId, setManualViewingId] = useState<string | null>(null)
@@ -74,6 +75,27 @@ export const FindingsPage = () => {
   }, [user])
 
   useEffect(() => {
+    if (!user || user.role === 'auditee') {
+      return
+    }
+    let active = true
+    void listAuditees()
+      .then((result) => {
+        if (active) {
+          setAuditees(result)
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setAuditees([])
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [user])
+
+  useEffect(() => {
     if (!user) {
       return
     }
@@ -83,6 +105,7 @@ export const FindingsPage = () => {
       limit: PAGE_SIZE,
       ...(typeFilter ? { findingType: typeFilter } : {}),
       ...(statusFilter ? { status: statusFilter } : {}),
+      ...(responsibleFilter !== 'all' ? { responsibleId: responsibleFilter } : {}),
     })
       .then((result) => {
         if (!active) {
@@ -105,7 +128,7 @@ export const FindingsPage = () => {
     return () => {
       active = false
     }
-  }, [user, page, typeFilter, statusFilter, reloadKey])
+  }, [user, page, typeFilter, statusFilter, responsibleFilter, reloadKey])
 
   useEffect(() => {
     if (!user || !requestedFindingId) {
@@ -132,7 +155,6 @@ export const FindingsPage = () => {
     return null
   }
 
-  const visibleFindings = filterByResponsible(findings, responsibleFilter)
   const viewing =
     findings.find((item) => item.id === viewingId) ??
     (linkedFinding?.id === viewingId ? linkedFinding : null)
@@ -199,28 +221,37 @@ export const FindingsPage = () => {
             }}
           />
         </Form.Item>
-        <Form.Item label="Responsible">
-          <Select
-            virtual={false}
-            aria-label="Responsible"
-            value={responsibleFilter}
-            style={{ minWidth: 180 }}
-            options={[
-              { value: 'all', label: 'All' },
-              { value: 'unassigned', label: 'Unassigned' },
-            ]}
-            onChange={(value: ResponsibleFilter) => setResponsibleFilter(value)}
-          />
-        </Form.Item>
+        {user.role !== 'auditee' && (
+          <Form.Item label="Responsible">
+            <Select
+              virtual={false}
+              aria-label="Responsible"
+              value={responsibleFilter}
+              style={{ minWidth: 180 }}
+              options={[
+                { value: 'all', label: 'All' },
+                { value: 'unassigned', label: 'Unassigned' },
+                ...auditees.map((auditee) => ({
+                  value: auditee.id,
+                  label: auditee.full_name,
+                })),
+              ]}
+              onChange={(value: ResponsibleFilter) => {
+                setLoading(true)
+                setResponsibleFilter(value)
+                setPage(1)
+              }}
+            />
+          </Form.Item>
+        )}
       </Form>
       <Typography.Paragraph type="secondary" className="audits-note">
-        The responsible filter applies to the findings already loaded on this page. Findings are
-        created without an assignee.
+        Filters apply to all findings for this organization before pagination.
       </Typography.Paragraph>
       <Table<Finding>
         rowKey="id"
         loading={loading}
-        dataSource={visibleFindings}
+        dataSource={findings}
         pagination={{
           current: page,
           pageSize: PAGE_SIZE,
@@ -231,12 +262,7 @@ export const FindingsPage = () => {
             setPage(nextPage)
           },
         }}
-        locale={{
-          emptyText:
-            findings.length > 0 && visibleFindings.length === 0
-              ? 'No findings on this page match the responsible filter.'
-              : 'No findings yet.',
-        }}
+        locale={{ emptyText: 'No findings yet.' }}
         columns={[
           { title: 'Title', dataIndex: 'title' },
           {
