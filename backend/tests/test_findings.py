@@ -410,7 +410,6 @@ def test_update_finding(client: TestClient, rsa_keypair: dict[str, Any]) -> None
             "severity": "low",
             "clause_reference": "10.2",
             "status": "closed",
-            "assignee_id": "lead-1",
             "audit_id": other["id"],
         },
         headers=_auth(token),

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -95,6 +95,19 @@ describe('NotificationBell', () => {
     }
   })
 
+  it('refreshes the notification list when the panel opens', async () => {
+    vi.mocked(listNotifications)
+      .mockResolvedValueOnce({ items: [], unread_count: 0 })
+      .mockResolvedValueOnce({ items: [note()], unread_count: 1 })
+    renderBell()
+
+    await waitFor(() => expect(listNotifications).toHaveBeenCalledTimes(1))
+    await userEvent.click(screen.getByRole('button', { name: 'Notifications' }))
+
+    expect(await screen.findByRole('button', { name: 'Gauge drift' })).toBeInTheDocument()
+    expect(listNotifications).toHaveBeenCalledTimes(2)
+  })
+
   it('marks one notification read and opens the related finding', async () => {
     vi.mocked(listNotifications).mockResolvedValue({
       items: [note()],
@@ -109,6 +122,23 @@ describe('NotificationBell', () => {
     expect(
       await screen.findByRole('heading', { name: '/findings?finding=finding-1' }),
     ).toBeInTheDocument()
+  })
+
+  it('opens the findings list for an unassignment notice', async () => {
+    vi.mocked(listNotifications).mockResolvedValue({
+      items: [note({ kind: 'finding_unassigned', title: 'Finding unassigned: Gauge drift' })],
+      unread_count: 1,
+    })
+    const router = renderBell()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Notifications' }))
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Finding unassigned: Gauge drift' }),
+    )
+
+    expect(markNotificationRead).toHaveBeenCalledWith('note-1')
+    expect(router.state.location.pathname).toBe('/findings')
+    expect(router.state.location.search).toBe('')
   })
 
   it('marks every notification read from the dropdown', async () => {

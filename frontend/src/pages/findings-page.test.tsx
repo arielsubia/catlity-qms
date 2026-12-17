@@ -290,6 +290,7 @@ describe('FindingsPage', () => {
       findingType: 'major_nc',
       severity: 'medium',
       clauseReference: null,
+      assigneeId: null,
     })
     expect(refresh).toHaveBeenCalledOnce()
     expect(await screen.findByText('Line gap')).toBeInTheDocument()
@@ -361,10 +362,11 @@ describe('FindingsPage', () => {
       findingType: 'minor_nc',
       severity: 'medium',
       clauseReference: '8.5.1',
+      assigneeId: null,
     })
     expect(await screen.findByText('Renamed finding')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'New finding' })).toBeInTheDocument()
-    expect(refresh).not.toHaveBeenCalled()
+    expect(refresh).toHaveBeenCalledOnce()
   })
 
   it('opens the finding linked from a notification', async () => {

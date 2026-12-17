@@ -54,21 +54,33 @@ export const AppLayout = () => {
       return
     }
     let active = true
-    void listFindings({ skip: 0, limit: 1, status: 'open' })
-      .then((result) => {
-        if (active) {
-          setOpenCount(result.total)
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setOpenCount(null)
-        }
-      })
+    const loadOpenCount = () => {
+      void listFindings({ skip: 0, limit: 1, status: 'open' })
+        .then((result) => {
+          if (active) {
+            setOpenCount(result.total)
+          }
+        })
+        .catch(() => {
+          if (active) {
+            setOpenCount(null)
+          }
+        })
+    }
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        loadOpenCount()
+      }
+    }
+    loadOpenCount()
+    window.addEventListener('focus', loadOpenCount)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     return () => {
       active = false
+      window.removeEventListener('focus', loadOpenCount)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
-  }, [user, openCountKey])
+  }, [user, pathname, openCountKey])
 
   useEffect(() => {
     if (!user) {

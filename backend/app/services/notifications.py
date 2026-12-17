@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 # One try, then three waits. A transient SES error spends about seven seconds.
 BACKOFF_SECONDS = (1, 2, 4)
 FINDING_ASSIGNED = "finding_assigned"
+FINDING_UNASSIGNED = "finding_unassigned"
 ACTION_OVERDUE = "corrective_action_overdue"
 
 
@@ -107,6 +108,28 @@ class NotificationService:
             title=finding_title,
             finding_id=finding_id,
         )
+
+    def record_finding_unassigned(
+        self,
+        *,
+        tenant_id: str,
+        finding_id: str,
+        recipient_email: str,
+        finding_title: str,
+    ) -> str:
+        """Add an in-app notice when a finding is removed from its assignee."""
+        notification_id = str(uuid4())
+        self._record_notification(
+            tenant_id=tenant_id,
+            notification_id=notification_id,
+            resource_id=finding_id,
+            kind=FINDING_UNASSIGNED,
+            recipient_email=recipient_email,
+            title=f"Finding unassigned: {finding_title}",
+            finding_id=finding_id,
+            status="recorded",
+        )
+        return notification_id
 
     def send_overdue_reminders(self, db: Session, tenant_id: str) -> ReminderBatch:
         """Mail the responsible user for each overdue action of one tenant.
@@ -284,6 +307,34 @@ class NotificationService:
             status = "failed"
             error = _error_code(exc)
             logger.warning("notification %s was not sent (%s)", notification_id, error)
+        self._record_notification(
+            tenant_id=tenant_id,
+            notification_id=notification_id,
+            resource_id=resource_id,
+            kind=kind,
+            recipient_email=recipient_email,
+            title=title,
+            finding_id=finding_id,
+            status=status,
+            message_id=message_id,
+            error=error,
+        )
+        return notification_id, status
+
+    def _record_notification(
+        self,
+        *,
+        tenant_id: str,
+        notification_id: str,
+        resource_id: str,
+        kind: str,
+        recipient_email: str,
+        title: str,
+        finding_id: str,
+        status: str,
+        message_id: str = "",
+        error: str = "",
+    ) -> None:
         item = {
             "tenant_id": tenant_id,
             "notification_id": notification_id,
@@ -304,7 +355,6 @@ class NotificationService:
             TableName=self._table_name,
             Item={key: {"S": value} for key, value in item.items()},
         )
-        return notification_id, status
 
     def _send_with_retry(
         self,
@@ -442,6 +492,8 @@ def _email_matches(item: dict[str, Any], email: str) -> bool:
 def _default_title(kind: str) -> str:
     if kind == FINDING_ASSIGNED:
         return "Finding assigned"
+    if kind == FINDING_UNASSIGNED:
+        return "Finding unassigned"
     if kind == ACTION_OVERDUE:
         return "Corrective action overdue"
     return "Notification"
@@ -450,7 +502,7 @@ def _default_title(kind: str) -> str:
 def _inbox_item(item: dict[str, Any]) -> InboxItem:
     kind = item.get("kind", {}).get("S", "")
     finding_id = item.get("finding_id", {}).get("S")
-    if not finding_id and kind == FINDING_ASSIGNED:
+    if not finding_id and kind in {FINDING_ASSIGNED, FINDING_UNASSIGNED}:
         finding_id = item.get("resource_id", {}).get("S")
     created_at = item.get("created_at", {}).get("S")
     return InboxItem(

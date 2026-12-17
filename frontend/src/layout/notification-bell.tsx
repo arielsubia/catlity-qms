@@ -56,7 +56,9 @@ export const NotificationBell = () => {
         return
       }
     }
-    navigate(findingPath(item.finding_id))
+    navigate(
+      item.kind === 'finding_unassigned' ? '/findings' : findingPath(item.finding_id),
+    )
   }
 
   const markAll = async () => {
@@ -77,7 +79,12 @@ export const NotificationBell = () => {
     <Dropdown
       open={open}
       trigger={['click']}
-      onOpenChange={setOpen}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen)
+        if (nextOpen) {
+          load()
+        }
+      }}
       popupRender={() => (
         <div className="notification-panel">
           {items.length === 0 ? (

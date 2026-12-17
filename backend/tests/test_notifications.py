@@ -133,10 +133,15 @@ def _service(
     return service, ses, dynamo, slept
 
 
-def _auditee(db: Session, tenant_id: str, email: str = "auditee@example.com") -> User:
+def _auditee(
+    db: Session,
+    tenant_id: str,
+    email: str = "auditee@example.com",
+    sub: str = "auditee-sub",
+) -> User:
     user = User(
         tenant_id=tenant_id,
-        cognito_sub="auditee-sub",
+        cognito_sub=sub,
         email=email,
         full_name="Ada Auditee",
         role="auditee",
@@ -189,6 +194,27 @@ def test_finding_email_retries_then_records_sent() -> None:
     assert item["title"]["S"] == "Gauge out of tolerance"
     assert item["finding_id"]["S"] == "finding-1"
     assert item["created_at"]["S"]
+
+
+def test_unassignment_notice_is_stored_without_sending_email() -> None:
+    service, ses, dynamo, _slept = _service()
+
+    notification_id = service.record_finding_unassigned(
+        tenant_id="tenant-1",
+        finding_id="finding-1",
+        recipient_email="auditee@example.com",
+        finding_title="Gauge out of tolerance",
+    )
+
+    assert ses.calls == []
+    item = dynamo.items[("tenant-1", notification_id)]
+    assert item["kind"]["S"] == "finding_unassigned"
+    assert item["status"]["S"] == "recorded"
+    assert item["title"]["S"] == "Finding unassigned: Gauge out of tolerance"
+    assert item["recipient_email"]["S"] == "auditee@example.com"
+    inbox = service.list_inbox("tenant-1", "auditee@example.com", 5)
+    assert inbox.unread_count == 1
+    assert inbox.items[0].kind == "finding_unassigned"
 
 
 def test_exhausted_retries_record_failed() -> None:
@@ -279,6 +305,71 @@ def test_create_finding_keeps_row_when_mail_record_fails(
     )
     assert response.status_code == 201
     assert response.json()["assignee_id"] == auditee.id
+
+
+@pytest.mark.parametrize("role", ["admin", "auditor", "lead_auditor"])
+def test_update_finding_notifies_new_and_previous_assignees(
+    client: TestClient,
+    db: Session,
+    rsa_keypair: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    role: str,
+) -> None:
+    service, ses, dynamo, _slept = _service()
+    monkeypatch.setattr("app.api.v1.findings.get_notification_service", lambda: service)
+    tenant_id = _create_tenant(client, f"Assignment Change Org {role}")
+    first = _auditee(db, tenant_id, email="first@example.com")
+    second = _auditee(
+        db, tenant_id, email="second@example.com", sub="second-auditee-sub"
+    )
+    auditor = _token(rsa_keypair, tenant_id, role="auditor", sub="auditor-sub")
+    editor = _token(rsa_keypair, tenant_id, role=role, sub=f"{role}-sub")
+    audit = _create_audit(client, auditor, title="Process audit")
+    created = client.post(
+        f"/api/v1/audits/{audit['id']}/findings",
+        json={"title": "Gauge out of tolerance"},
+        headers=_auth(auditor),
+    )
+    assert created.status_code == 201
+
+    assigned = client.patch(
+        f"/api/v1/findings/{created.json()['id']}",
+        json={"assignee_id": first.id},
+        headers=_auth(editor),
+    )
+    assert assigned.status_code == 200
+    assert assigned.json()["assignee_id"] == first.id
+    assert ses.calls[-1]["Destination"]["ToAddresses"] == [first.email]
+
+    reassigned = client.patch(
+        f"/api/v1/findings/{created.json()['id']}",
+        json={"assignee_id": second.id},
+        headers=_auth(editor),
+    )
+    assert reassigned.status_code == 200
+    assert reassigned.json()["assignee_id"] == second.id
+    assert ses.calls[-1]["Destination"]["ToAddresses"] == [second.email]
+
+    unassigned = client.patch(
+        f"/api/v1/findings/{created.json()['id']}",
+        json={"assignee_id": None},
+        headers=_auth(editor),
+    )
+    assert unassigned.status_code == 200
+    assert unassigned.json()["assignee_id"] is None
+
+    events = [
+        item
+        for item in dynamo.items.values()
+        if item["finding_id"]["S"] == created.json()["id"]
+    ]
+    assert [item["kind"]["S"] for item in events].count("finding_assigned") == 2
+    assert [item["kind"]["S"] for item in events].count("finding_unassigned") == 2
+    assert {
+        item["recipient_email"]["S"]
+        for item in events
+        if item["kind"]["S"] == "finding_unassigned"
+    } == {first.email, second.email}
 
 
 def test_unknown_assignee_returns_422(client: TestClient, rsa_keypair: dict[str, Any]) -> None:
