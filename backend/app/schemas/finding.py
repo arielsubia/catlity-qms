@@ -35,9 +35,10 @@ class FindingCreate(BaseModel):
 
 
 class FindingUpdate(BaseModel):
-    """Partial update of descriptive fields.
+    """Partial update of descriptive fields and optional assignee.
 
-    Status, assignee, and the parent audit stay out of this payload.
+    Status and the parent audit stay out of this payload. ``assignee_id`` may
+    be set to an active same-tenant auditee or explicitly cleared with null.
     """
 
     title: str | None = Field(None, min_length=1, max_length=255)
@@ -45,6 +46,7 @@ class FindingUpdate(BaseModel):
     finding_type: FindingType | None = None
     severity: str | None = Field(None, min_length=1, max_length=50)
     clause_reference: str | None = Field(None, max_length=100)
+    assignee_id: str | None = Field(None, min_length=1, max_length=36)
 
     @field_validator("title", "finding_type", "severity")
     @classmethod

@@ -2,6 +2,7 @@ import { Alert, Button, Drawer, Form, Input, Select, Typography } from 'antd'
 import { useState } from 'react'
 
 import { createFinding, updateFinding, type Finding, type FindingDraft } from '../api/findings-api'
+import type { AvailableAuditee } from '../api/auditees-api'
 import { ApiError } from '../api/http'
 import { FINDING_TYPES, auditLabel, type AuditTitle, typeLabel } from '../findings/finding-view'
 
@@ -12,6 +13,7 @@ interface FindingFormValues {
   findingType: string
   severity: string
   clauseReference?: string
+  assigneeId?: string
 }
 
 interface FindingFormDrawerProps {
@@ -19,6 +21,7 @@ interface FindingFormDrawerProps {
   finding: Finding | null
   audits: AuditTitle[]
   auditsTruncated: boolean
+  auditees: AvailableAuditee[]
   onClose: () => void
   onSaved: (finding: Finding) => void
 }
@@ -29,6 +32,8 @@ const toDraft = (values: FindingFormValues): FindingDraft => ({
   findingType: values.findingType,
   severity: values.severity.trim(),
   clauseReference: values.clauseReference?.trim() ? values.clauseReference.trim() : null,
+  assigneeId:
+    values.assigneeId && values.assigneeId !== 'unassigned' ? values.assigneeId : null,
 })
 
 export const FindingFormDrawer = ({
@@ -36,6 +41,7 @@ export const FindingFormDrawer = ({
   finding,
   audits,
   auditsTruncated,
+  auditees,
   onClose,
   onSaved,
 }: FindingFormDrawerProps) => {
@@ -95,6 +101,7 @@ export const FindingFormDrawer = ({
           findingType: finding?.finding_type ?? 'minor_nc',
           severity: finding?.severity ?? 'medium',
           clauseReference: finding?.clause_reference ?? '',
+          assigneeId: finding?.assignee_id ?? undefined,
         }}
         onFinish={handleFinish}
       >
@@ -159,6 +166,21 @@ export const FindingFormDrawer = ({
         </Form.Item>
         <Form.Item label="Clause" name="clauseReference">
           <Input />
+        </Form.Item>
+        <Form.Item label="Responsible" name="assigneeId">
+          <Select
+            aria-label="Responsible"
+            allowClear
+            virtual={false}
+            placeholder="Select an auditee (optional)"
+            options={[
+              { value: 'unassigned', label: 'Unassigned' },
+              ...auditees.map((auditee) => ({
+                value: auditee.id,
+                label: auditee.full_name,
+              })),
+            ]}
+          />
         </Form.Item>
         <Button
           type="primary"

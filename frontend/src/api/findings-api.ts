@@ -38,6 +38,7 @@ export interface FindingDraft {
   findingType: string
   severity: string
   clauseReference: string | null
+  assigneeId?: string | null
 }
 
 const toPayload = (draft: FindingDraft) => ({
@@ -46,6 +47,7 @@ const toPayload = (draft: FindingDraft) => ({
   finding_type: draft.findingType,
   severity: draft.severity,
   clause_reference: draft.clauseReference,
+  ...(draft.assigneeId !== undefined ? { assignee_id: draft.assigneeId } : {}),
 })
 
 export const listFindings = (query: FindingListQuery): Promise<FindingListResponse> => {

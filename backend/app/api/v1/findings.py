@@ -328,18 +328,66 @@ def update_finding(
     current_user: CurrentUser = Depends(require_role(FINDING_EDITOR_ROLES)),
     db: Session = Depends(get_db),
 ) -> FindingResponse:
-    """Update descriptive fields of a finding in the caller's tenant.
-
-    Status, the assignee, and the parent audit are left unchanged.
-    """
+    """Update a finding's descriptive fields and optional assignee."""
     finding = _get_tenant_finding(
         db, finding_id, current_user.tenant_id, current_user
     )
     update_data = finding_in.model_dump(exclude_unset=True)
+    assignment_changed = "assignee_id" in update_data
+    previous_assignee_id = finding.assignee_id
+    previous_assignee = None
+    new_assignee = None
+    if assignment_changed and previous_assignee_id:
+        previous_assignee = (
+            db.query(User)
+            .filter(
+                User.id == previous_assignee_id,
+                User.tenant_id == current_user.tenant_id,
+            )
+            .first()
+        )
+    assignee_id = update_data.get("assignee_id")
+    if assignee_id:
+        new_assignee = _get_tenant_auditee(
+            db, current_user.tenant_id, assignee_id
+        )
+        update_data["assignee_id"] = new_assignee.id
     for field, value in update_data.items():
         setattr(finding, field, value)
     db.commit()
     db.refresh(finding)
+    if assignment_changed and previous_assignee_id != finding.assignee_id:
+        audit_title = (
+            db.query(Audit.title)
+            .filter(
+                Audit.id == finding.audit_id,
+                Audit.tenant_id == current_user.tenant_id,
+            )
+            .scalar()
+            or ""
+        )
+        if new_assignee is not None:
+            try:
+                get_notification_service().send_finding_assigned(
+                    tenant_id=current_user.tenant_id,
+                    finding_id=finding.id,
+                    recipient_email=new_assignee.email,
+                    recipient_name=new_assignee.full_name,
+                    finding_title=finding.title,
+                    audit_name=audit_title,
+                )
+            except Exception:
+                logger.exception("finding %s assignment notification failed", finding.id)
+        if previous_assignee is not None:
+            try:
+                get_notification_service().record_finding_unassigned(
+                    tenant_id=current_user.tenant_id,
+                    finding_id=finding.id,
+                    recipient_email=previous_assignee.email,
+                    finding_title=finding.title,
+                )
+            except Exception:
+                logger.exception("finding %s unassignment notification failed", finding.id)
     return _finding_response(db, finding)
 
 

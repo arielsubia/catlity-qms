@@ -328,6 +328,7 @@ export const FindingsPage = () => {
           finding={form.mode === 'edit' ? form.finding : null}
           audits={audits}
           auditsTruncated={auditsTruncated}
+          auditees={auditees}
           onClose={() => setForm(null)}
           onSaved={(saved) => {
             if (form.mode === 'create') {
@@ -340,6 +341,7 @@ export const FindingsPage = () => {
             }
             replaceFinding(saved)
             setForm(null)
+            openFindings?.refresh()
           }}
         />
       )}

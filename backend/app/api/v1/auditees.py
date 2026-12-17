@@ -22,6 +22,7 @@ def list_available_auditees(
         .filter(
             User.tenant_id == current_user.tenant_id,
             User.role == "auditee",
+            User.is_active.is_(True),
         )
         .order_by(User.full_name, User.id)
         .all()

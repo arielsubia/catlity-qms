@@ -149,6 +149,7 @@ describe('AppLayout', () => {
 
     expect(screen.getByRole('heading', { level: 2, name: 'Findings' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/findings')
+    await waitFor(() => expect(listFindings).toHaveBeenCalledTimes(2))
   })
 
   it('opens the menu from the header on a narrow viewport', async () => {
