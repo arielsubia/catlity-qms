@@ -9,7 +9,7 @@ The MVP targets the quality industry (ISO 9001) with built-in extensibility for 
 
 ## Architecture
 
-![General Architecture](docs/diagrams/architecture-general.png)
+![General Architecture](docs/diagrams/architecture-general.gif)
 
 The platform is composed of:
 
